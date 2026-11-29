@@ -41,6 +41,11 @@ import suburbiaFloorUrl from "../../texture-imports/themes/suburbia-floor.png";
 import suburbiaWallUrl from "../../texture-imports/themes/suburbia-wall.png";
 import tombFloorUrl from "../../texture-imports/themes/tomb-floor.png";
 import tombWallUrl from "../../texture-imports/themes/tomb-wall.png";
+import coinPickupUrl from "../../texture-imports/pickups/coin.png";
+import ghostPickupUrl from "../../texture-imports/pickups/ghost.png";
+import heartPickupUrl from "../../texture-imports/pickups/heart.png";
+import starPickupUrl from "../../texture-imports/pickups/star.png";
+import wingsPickupUrl from "../../texture-imports/pickups/wings.png";
 
 export const SPECIAL_TILES = ["boost", "warp", "ice", "switch", "goal"] as const;
 export type SpecialTileId = (typeof SPECIAL_TILES)[number];
@@ -48,6 +53,10 @@ export type SpecialTileId = (typeof SPECIAL_TILES)[number];
 /** Extra board PNGs for 2D editor / thumbnails (not loaded as Three maps yet). */
 export const PREVIEW_TILES = ["pit", "start", "block"] as const;
 export type PreviewTileId = (typeof PREVIEW_TILES)[number];
+
+/** Power-up mark PNGs for editor cells / palette / board previews. */
+export const PICKUP_TILES = ["heart", "coin", "star", "wings", "ghost"] as const;
+export type PickupTileId = (typeof PICKUP_TILES)[number];
 
 export const WARP_COLOR_TILES = [0, 1, 2, 3, 4, 5] as const;
 export type WarpColorTileId = (typeof WARP_COLOR_TILES)[number];
@@ -88,6 +97,14 @@ const PREVIEW_URL: Record<PreviewTileId, string> = {
   block: blockUrl,
 };
 
+const PICKUP_URL: Record<PickupTileId, string> = {
+  heart: heartPickupUrl,
+  coin: coinPickupUrl,
+  star: starPickupUrl,
+  wings: wingsPickupUrl,
+  ghost: ghostPickupUrl,
+};
+
 const WARP_COLOR_URL: Record<WarpColorTileId, string> = {
   0: warp0Url,
   1: warp1Url,
@@ -116,6 +133,11 @@ export function specialTileTextureUrl(id: SpecialTileId): string {
 /** Vite URL for 2D-only board tiles (`--maze-*-tex`). */
 export function previewTileTextureUrl(id: PreviewTileId): string {
   return PREVIEW_URL[id];
+}
+
+/** Vite URL for editor power-up marks (`--maze-*-tex`). */
+export function pickupTextureUrl(id: PickupTileId): string {
+  return PICKUP_URL[id];
 }
 
 /** Vite URL for per-color warp tiles (`--maze-warp-N-tex`). */

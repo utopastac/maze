@@ -277,10 +277,22 @@ export function hasPixelIcon(name: IconName): boolean {
 
 export type CellMarkIcon = "heart" | "coin" | "star" | "wings" | "ghost" | "north" | "east" | "south" | "west";
 
+const PICKUP_MARKS = new Set<CellMarkIcon>(["heart", "coin", "star", "wings", "ghost"]);
+
+/** True when the mark uses a `texture-imports/pickups` PNG (not an SVG). */
+export function isPickupMark(kind: CellMarkIcon): boolean {
+  return PICKUP_MARKS.has(kind);
+}
+
 /** Swap the centered glyph in an editor/preview cell mark slot when the kind changes. */
 export function setPickupIcon(pickup: HTMLElement, kind: CellMarkIcon | null): void {
   const next = kind ?? "";
   if (pickup.dataset.icon === next) return;
   pickup.dataset.icon = next;
-  pickup.innerHTML = kind ? iconSvg(kind) : "";
+  // Power-ups are PNG marks via CSS; direction ghosts still inject SVG.
+  if (!kind || isPickupMark(kind)) {
+    pickup.innerHTML = "";
+    return;
+  }
+  pickup.innerHTML = iconSvg(kind);
 }

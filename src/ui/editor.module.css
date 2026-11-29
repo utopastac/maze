@@ -1789,51 +1789,6 @@ button.deleteBtn {
     opacity: 1;
   }
 
-  &[data-heart="true"] > .pickup {
-    color: var(--maze-heart);
-
-    & :is(svg) {
-      stroke: var(--maze-heart);
-      fill: var(--maze-heart);
-    }
-  }
-
-  &[data-coin="true"] > .pickup {
-    color: var(--maze-coin);
-
-    & :is(svg) {
-      stroke: var(--maze-coin);
-      fill: var(--maze-coin);
-    }
-  }
-
-  &[data-star="true"] > .pickup {
-    color: var(--maze-power);
-
-    & :is(svg) {
-      stroke: var(--maze-power);
-      fill: var(--maze-power);
-    }
-  }
-
-  &[data-wings="true"] > .pickup {
-    color: var(--maze-hover);
-
-    & :is(svg) {
-      stroke: var(--maze-hover);
-      fill: var(--maze-hover);
-    }
-  }
-
-  &[data-ghost="true"] > .pickup {
-    color: var(--maze-ghost);
-
-    & :is(svg) {
-      stroke: var(--maze-ghost);
-      fill: var(--maze-ghost);
-    }
-  }
-
   &[data-kind="switch"] {
     --switch: var(--maze-switch-0);
     background-color: var(--maze-switch);
@@ -1891,7 +1846,18 @@ button.deleteBtn {
   opacity: 0;
   pointer-events: none;
   z-index: 1;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 68% 68%;
+  image-rendering: pixelated;
 
+  &[data-icon="heart"] { background-image: var(--maze-heart-tex, none); }
+  &[data-icon="coin"] { background-image: var(--maze-coin-tex, none); }
+  &[data-icon="star"] { background-image: var(--maze-star-tex, none); }
+  &[data-icon="wings"] { background-image: var(--maze-wings-tex, none); }
+  &[data-icon="ghost"] { background-image: var(--maze-ghost-tex, none); }
+
+  /* Direction ghosts still use SVG. */
   & :is(svg) {
     width: 58%;
     height: 58%;
@@ -1900,6 +1866,24 @@ button.deleteBtn {
     stroke-linecap: round;
     stroke-linejoin: round;
   }
+}
+
+/** Power-up PNG glyph for palette / toolbar (same art as board marks). */
+.pickupGlyph {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  display: block;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  image-rendering: pixelated;
+
+  &[data-icon="heart"] { background-image: var(--maze-heart-tex, none); }
+  &[data-icon="coin"] { background-image: var(--maze-coin-tex, none); }
+  &[data-icon="star"] { background-image: var(--maze-star-tex, none); }
+  &[data-icon="wings"] { background-image: var(--maze-wings-tex, none); }
+  &[data-icon="ghost"] { background-image: var(--maze-ghost-tex, none); }
 }
 
 .wall {

@@ -3,6 +3,8 @@
 import { FLOOR_THEMES, type FloorThemeId } from "../core/theme.ts";
 import {
   crumbleTextureUrl,
+  pickupTextureUrl,
+  PICKUP_TILES,
   previewTileTextureUrl,
   PREVIEW_TILES,
   specialTileTextureUrl,
@@ -10,12 +12,13 @@ import {
   themeFloorTextureUrl,
   warpColorTextureUrl,
   WARP_COLOR_TILES,
+  type PickupTileId,
   type PreviewTileId,
   type SpecialTileId,
   type WarpColorTileId,
 } from "./tileTextures.ts";
 
-const TILE_CSS_VAR: Record<SpecialTileId | PreviewTileId | "crumble", string> = {
+const TILE_CSS_VAR: Record<SpecialTileId | PreviewTileId | PickupTileId | "crumble", string> = {
   boost: "--maze-boost-tex",
   warp: "--maze-warp-tex",
   ice: "--maze-ice-tex",
@@ -24,6 +27,11 @@ const TILE_CSS_VAR: Record<SpecialTileId | PreviewTileId | "crumble", string> = 
   pit: "--maze-pit-tex",
   start: "--maze-start-tex",
   block: "--maze-block-tex",
+  heart: "--maze-heart-tex",
+  coin: "--maze-coin-tex",
+  star: "--maze-star-tex",
+  wings: "--maze-wings-tex",
+  ghost: "--maze-ghost-tex",
   crumble: "--maze-crumble-tex",
 };
 
@@ -47,6 +55,11 @@ export function installTilePreviewCss(): void {
     const prop = TILE_CSS_VAR[id];
     if (root.style.getPropertyValue(prop)) continue;
     root.style.setProperty(prop, `url("${previewTileTextureUrl(id)}")`);
+  }
+  for (const id of PICKUP_TILES) {
+    const prop = TILE_CSS_VAR[id];
+    if (root.style.getPropertyValue(prop)) continue;
+    root.style.setProperty(prop, `url("${pickupTextureUrl(id)}")`);
   }
   for (const id of WARP_COLOR_TILES) {
     const prop = warpColorCssVar(id);

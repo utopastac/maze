@@ -799,7 +799,16 @@ export class LevelEditor {
         button.dataset.kind = tool.id;
         button.setAttribute("role", "radio");
         button.title = tool.label;
-        button.innerHTML = `${iconSvg(tool.icon)}<span>${tool.label}</span>`;
+        const powerIcon = tool.icon;
+        const glyph =
+          powerIcon === "heart"
+          || powerIcon === "coin"
+          || powerIcon === "star"
+          || powerIcon === "wings"
+          || powerIcon === "ghost"
+            ? `<span class="${styles.pickupGlyph}" data-icon="${powerIcon}" aria-hidden="true"></span>`
+            : iconSvg(tool.icon);
+        button.innerHTML = `${glyph}<span>${tool.label}</span>`;
         button.addEventListener("click", () => this.setBrush(tool.id));
         this.paletteButtons.set(tool.id, button);
         host.append(button);
@@ -827,7 +836,16 @@ export class LevelEditor {
       button.dataset.place = tile.id;
       button.setAttribute("role", "menuitem");
       button.title = tile.label;
-      button.innerHTML = `${iconSvg(tile.icon)}<span>${tile.label}</span>`;
+      const icon = tile.icon;
+      const glyph =
+        icon === "heart"
+        || icon === "coin"
+        || icon === "star"
+        || icon === "wings"
+        || icon === "ghost"
+          ? `<span class="${styles.pickupGlyph}" data-icon="${icon}" aria-hidden="true"></span>`
+          : iconSvg(icon);
+      button.innerHTML = `${glyph}<span>${tile.label}</span>`;
       this.tileMenu.append(button);
     }
     for (const dir of DIRECTION_TOOLS) {
