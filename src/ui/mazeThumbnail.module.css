@@ -18,6 +18,7 @@
 
   &[data-theme="futuristic"] {
     --maze-floor: var(--theme-futuristic-floor);
+    --maze-floor-tex: var(--theme-futuristic-floor-tex);
     --maze-wall: var(--theme-futuristic-wall);
     --maze-grout: var(--theme-futuristic-grout);
     --maze-frame: var(--theme-futuristic-frame);
@@ -25,6 +26,7 @@
 
   &[data-theme="desert"] {
     --maze-floor: var(--theme-desert-floor);
+    --maze-floor-tex: var(--theme-desert-floor-tex);
     --maze-wall: var(--theme-desert-wall);
     --maze-grout: var(--theme-desert-grout);
     --maze-frame: var(--theme-desert-frame);
@@ -32,6 +34,7 @@
 
   &[data-theme="castle"] {
     --maze-floor: var(--theme-castle-floor);
+    --maze-floor-tex: var(--theme-castle-floor-tex);
     --maze-wall: var(--theme-castle-wall);
     --maze-grout: var(--theme-castle-grout);
     --maze-frame: var(--theme-castle-frame);
@@ -39,6 +42,7 @@
 
   &[data-theme="tomb"] {
     --maze-floor: var(--theme-tomb-floor);
+    --maze-floor-tex: var(--theme-tomb-floor-tex);
     --maze-wall: var(--theme-tomb-wall);
     --maze-grout: var(--theme-tomb-grout);
     --maze-frame: var(--theme-tomb-frame);
@@ -46,6 +50,7 @@
 
   &[data-theme="office"] {
     --maze-floor: var(--theme-office-floor);
+    --maze-floor-tex: var(--theme-office-floor-tex);
     --maze-wall: var(--theme-office-wall);
     --maze-grout: var(--theme-office-grout);
     --maze-frame: var(--theme-office-frame);
@@ -53,6 +58,7 @@
 
   &[data-theme="suburbia"] {
     --maze-floor: var(--theme-suburbia-floor);
+    --maze-floor-tex: var(--theme-suburbia-floor-tex);
     --maze-wall: var(--theme-suburbia-wall);
     --maze-grout: var(--theme-suburbia-grout);
     --maze-frame: var(--theme-suburbia-frame);
@@ -63,7 +69,11 @@
   position: relative;
   min-width: 0;
   min-height: 0;
-  background: var(--maze-floor);
+  background-color: var(--maze-floor);
+  background-image: var(--maze-floor-tex, none);
+  background-size: cover;
+  background-position: center;
+  image-rendering: pixelated;
   box-shadow:
     inset 0 var(--wall-line) 0 0 var(--edge-n, transparent),
     inset calc(var(--wall-line) * -1) 0 0 0 var(--edge-e, transparent),
@@ -87,29 +97,20 @@
   }
 
   &[data-kind="start"] {
-    background: var(--maze-start);
-
-    &::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      width: 34%;
-      aspect-ratio: 1;
-      margin: auto;
-      border: 1.5px solid var(--maze-start-mark);
-      border-radius: var(--control-radius);
-    }
+    background-color: var(--maze-start);
+    background-image: var(--maze-start-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="goal"] {
-    background:
-      linear-gradient(
-        color-mix(in srgb, var(--maze-goal-floor) 42%, transparent),
-        color-mix(in srgb, var(--maze-goal-floor) 42%, transparent)
-      ),
-      var(--maze-void);
+    background-color: var(--maze-goal-floor);
+    background-image: var(--maze-goal-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
     box-shadow:
-      inset 0 0 0 2px var(--maze-goal),
       inset 0 var(--wall-line) 0 0 var(--edge-n, transparent),
       inset calc(var(--wall-line) * -1) 0 0 0 var(--edge-e, transparent),
       inset 0 calc(var(--wall-line) * -1) 0 0 var(--edge-s, transparent),
@@ -117,14 +118,12 @@
   }
 
   &[data-kind="hatch"] {
-    background:
-      linear-gradient(
-        color-mix(in srgb, var(--maze-goal-floor) 42%, transparent),
-        color-mix(in srgb, var(--maze-goal-floor) 42%, transparent)
-      ),
-      var(--maze-void);
+    background-color: var(--maze-goal-floor);
+    background-image: var(--maze-goal-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
     box-shadow:
-      inset 0 0 0 2px var(--maze-hatch),
       inset 0 var(--wall-line) 0 0 var(--edge-n, transparent),
       inset calc(var(--wall-line) * -1) 0 0 0 var(--edge-e, transparent),
       inset 0 calc(var(--wall-line) * -1) 0 0 var(--edge-s, transparent),
@@ -132,9 +131,12 @@
   }
 
   &[data-kind="pit"] {
-    background: var(--maze-pit);
+    background-color: var(--maze-pit);
+    background-image: var(--maze-pit-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
     box-shadow:
-      inset 0 0 0 2px var(--maze-lip),
       inset 0 var(--wall-line) 0 0 var(--edge-n, transparent),
       inset calc(var(--wall-line) * -1) 0 0 0 var(--edge-e, transparent),
       inset 0 calc(var(--wall-line) * -1) 0 0 var(--edge-s, transparent),
@@ -142,15 +144,19 @@
   }
 
   &[data-kind="boost"] {
-    background: var(--maze-boost);
+    background-color: var(--maze-boost);
+    background-image: var(--maze-boost-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="ice"] {
-    background: repeating-linear-gradient(
-      -45deg,
-      var(--maze-ice) 0 2px,
-      var(--maze-ice-mark) 2px 3px
-    );
+    background-color: var(--maze-ice);
+    background-image: var(--maze-ice-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="crumble"] {
@@ -162,27 +168,39 @@
   }
 
   &[data-kind="block"] {
-    background: var(--maze-block, var(--maze-wall));
+    background-color: var(--maze-block, var(--maze-wall));
+    background-image: var(--maze-block-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="warp"] {
-    background: var(--maze-warp);
+    background-color: var(--maze-warp);
+    background-image: var(--maze-warp-0-tex, var(--maze-warp-tex, none));
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
 
-    &::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      width: 36%;
-      aspect-ratio: 1;
-      margin: auto;
-      border: 1.5px solid var(--maze-warp-0);
-      border-radius: var(--control-radius);
-      transform: rotate(45deg);
+    &[data-pair="0"] { background-image: var(--maze-warp-0-tex, none); }
+    &[data-pair="1"] { background-image: var(--maze-warp-1-tex, none); }
+    &[data-pair="2"] { background-image: var(--maze-warp-2-tex, none); }
+    &[data-pair="3"] { background-image: var(--maze-warp-3-tex, none); }
+    &[data-pair="4"] { background-image: var(--maze-warp-4-tex, none); }
+    &[data-pair="5"] { background-image: var(--maze-warp-5-tex, none); }
+
+    &[data-open="true"] {
+      opacity: 0.62;
+      filter: saturate(0.75);
     }
   }
 
   &[data-kind="switch"] {
-    background: var(--maze-switch);
+    background-color: var(--maze-switch);
+    background-image: var(--maze-switch-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
 
     &::after {
       content: "";
@@ -193,6 +211,7 @@
       margin: auto;
       border: 1.5px solid var(--maze-switch-0);
       border-radius: var(--control-radius);
+      z-index: 1;
     }
   }
 }

@@ -17,7 +17,7 @@ export type PlayHudStartGate = {
 };
 
 /** Win / loss result on the 3D HUD layer (title + primary / Quit). */
-export type PlayHudResult = "win" | "loss";
+export type PlayHudResult = "win" | "towerWin" | "loss";
 
 export type PlayHudResultAction = "primary" | "leave";
 

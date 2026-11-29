@@ -95,7 +95,7 @@ import {
   setMaxHearts,
   type Tower,
 } from "../core/tower.ts";
-import { installCrumblePreviewCss } from "../render/crumblePaint.ts";
+import { installTilePreviewCss } from "../render/tilePreviewCss.ts";
 import {
   PICKUP_KINDS,
   describeCell,
@@ -251,7 +251,7 @@ export class LevelEditor {
   private readonly draftsPanel: EditorDraftsPanel;
 
   constructor(root: HTMLElement, callbacks: EditorCallbacks) {
-    installCrumblePreviewCss();
+    installTilePreviewCss();
     this.root = root;
     this.callbacks = callbacks;
     this.root.className = styles.root;
@@ -1280,7 +1280,7 @@ export class LevelEditor {
       return;
     }
     if (pair === "switch") {
-      this.showToast(HINT_TITLE["switch-pair"], "Click a wall to link. Esc cancels.", "sticky");
+      this.showToast(HINT_TITLE["switch-pair"], "Click a wall or open edge to link. Esc cancels.", "sticky");
       return;
     }
     if (this.noticeTimer === 0) this.hideToast();
@@ -1963,8 +1963,6 @@ export class LevelEditor {
               ? "wings"
               : cell.dataset.ghost
                 ? "ghost"
-                : paint.kind === "boost" && paint.dir
-                ? ({ n: "north", e: "east", s: "south", w: "west" } as const)[paint.dir]
                 : null;
       const pickup = cell.firstElementChild as HTMLElement | null;
       if (pickup) setPickupIcon(pickup, pickupKind);
@@ -2013,7 +2011,7 @@ export class LevelEditor {
     const tone = switchTone(this.draft, axis, c, r);
     if (tone === null) delete wall.dataset.pair;
     else wall.dataset.pair = String(tone);
-    if (this.pairing() === "switch" && !open) wall.dataset.link = "true";
+    if (this.pairing() === "switch") wall.dataset.link = "true";
     else delete wall.dataset.link;
     if (axis === "v") {
       const joinN = !open && r > 0

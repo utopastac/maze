@@ -1089,7 +1089,7 @@ export class App {
     this.tilt.level();
     this.tilt.snap();
     this.input.cancelDrag();
-    view.shatterEscape();
+    view.shatterEscape(this.mode === "campaign");
     sim.beginEscape();
     this.clearShareNote();
     this.hud.setNote("");
@@ -1231,7 +1231,8 @@ export class App {
 
   private win(): void {
     this.closePause();
-    if (this.mode === "campaign") this.session.endRun();
+    const towerClear = this.mode === "campaign";
+    if (towerClear) this.session.endRun();
     this.phase = "won";
     this.clearShareNote();
     this.running = false;
@@ -1245,12 +1246,14 @@ export class App {
     this.playHud.setResult(null);
     this.closeSettingsScreen(false);
     this.clearFall();
+    // Tower clear holds on the summit meadow a beat longer before the result stack.
+    const resultDelay = towerClear ? 2000 : 1100;
     this.fallTimer = window.setTimeout(() => {
       this.fallTimer = 0;
       if (this.phase !== "won" || this.browsingWins) return;
       this.playHud.setVisible(true);
-      this.playHud.setResult("win");
-    }, 1100);
+      this.playHud.setResult(towerClear ? "towerWin" : "win");
+    }, resultDelay);
   }
 
   private finishLose(): void {

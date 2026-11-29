@@ -15,6 +15,7 @@ const RESULT_INTRO_SECS = 0.42;
 
 const RESULT_COPY: Record<PlayHudResult, { title: string; primary: string }> = {
   win: { title: "FREE.", primary: "Again" },
+  towerWin: { title: "100 FLOORS.", primary: "Again" },
   loss: { title: "OUT OF HEARTS.", primary: "Retry" },
 };
 

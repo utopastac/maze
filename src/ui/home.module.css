@@ -115,6 +115,13 @@
     stroke-linejoin: miter;
     stroke-width: 1.5;
     shape-rendering: geometricPrecision;
+
+    &:global(.pixel-icon) {
+      stroke: none;
+      fill: currentColor;
+      image-rendering: pixelated;
+      shape-rendering: crispEdges;
+    }
   }
 }
 

@@ -1,5 +1,8 @@
 import { CELL } from "../core/layout.ts";
 
+/** Title-screen camera crane targets around the home archipelago. */
+export type HomeViewMode = "menu" | "tower" | "free";
+
 export const HOME_TOWER_LAYERS = 100;
 export const HOME_LAYER_H = 0.145;
 export const HOME_TOWER_H = HOME_TOWER_LAYERS * HOME_LAYER_H;

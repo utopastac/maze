@@ -3,7 +3,12 @@ import { MEADOW_DROP, type TowerLayout } from "../core/layout.ts";
 import { clamp } from "../core/math.ts";
 import { SETTING_SPECS, type PlaySettings } from "../core/playSettings.ts";
 import { easeInOutCubic, easeInOutQuint, easeOutCubic, wrapDegrees } from "./easing.ts";
-import { HOME_ARRIVE_FAR, HOME_ARRIVE_LIFT, HOME_TOWER_H } from "./homeEnterConstants.ts";
+import {
+  HOME_ARRIVE_FAR,
+  HOME_ARRIVE_LIFT,
+  HOME_TOWER_H,
+  type HomeViewMode,
+} from "./homeEnterConstants.ts";
 
 const ANGLE_SPEC = SETTING_SPECS.find((spec) => spec.key === "angle");
 export const PLAY_ANGLE_MIN = ANGLE_SPEC?.min ?? 22;
@@ -148,6 +153,35 @@ export interface HomeBackdropCameraScratch {
   meadowCamLook: Vector3;
 }
 
+function placePathIslandCamera(
+  scratch: HomeBackdropCameraScratch,
+  opts: {
+    meadowY: number;
+    orbit: number;
+    up: number;
+    down: number;
+    farLift: number;
+    island: Vector3;
+    /** Eye height bias — workshop sits lower than the archive shelves. */
+    eyeBias: number;
+    lookBias: number;
+  },
+): void {
+  const fx = opts.island.x;
+  const fz = opts.island.z;
+  const lookY = opts.meadowY + opts.lookBias + opts.up * 0.85 - opts.down * 0.08;
+  const eyeY = opts.meadowY + opts.eyeBias + opts.up * HOME_TOWER_H * 0.36 - opts.down * 0.15
+    + opts.farLift * 0.35;
+  const dist = HOME_TOWER_H * (0.2 + opts.up * 0.5 - opts.down * 0.03);
+  scratch.homeViewLook.set(fx, lookY, fz);
+  scratch.homeViewEye.set(
+    fx + Math.sin(opts.orbit) * dist,
+    eyeY,
+    fz + Math.cos(opts.orbit) * dist,
+  );
+  scratch.homeViewEye.y = Math.max(scratch.homeViewEye.y, opts.meadowY + 0.65);
+}
+
 export function placeHomeBackdropCamera(
   outEye: Vector3,
   outLook: Vector3,
@@ -157,7 +191,7 @@ export function placeHomeBackdropCamera(
     meadowY: number;
     homeOrbit: number;
     glance: PlayCameraGlance;
-    homeView: "menu" | "tower" | "free";
+    homeView: HomeViewMode;
     homeViewBlend: number;
     homeViewFromEye: Vector3;
     homeViewFromLook: Vector3;
@@ -191,18 +225,16 @@ export function placeHomeBackdropCamera(
     );
   } else if (opts.homeView === "free") {
     // Low orbit around the tree islet — hatch reads clear before the enter dive.
-    const fx = opts.freeIsland.x;
-    const fz = opts.freeIsland.z;
-    const lookY = opts.meadowY + 0.35 + up * 0.9 - down * 0.08;
-    const eyeY = opts.meadowY + 1.35 + up * HOME_TOWER_H * 0.38 - down * 0.15 + farLift * 0.35;
-    const dist = HOME_TOWER_H * (0.22 + up * 0.55 - down * 0.03);
-    scratch.homeViewLook.set(fx, lookY, fz);
-    scratch.homeViewEye.set(
-      fx + Math.sin(orbit) * dist,
-      eyeY,
-      fz + Math.cos(orbit) * dist,
-    );
-    scratch.homeViewEye.y = Math.max(scratch.homeViewEye.y, opts.meadowY + 0.7);
+    placePathIslandCamera(scratch, {
+      meadowY: opts.meadowY,
+      orbit,
+      up,
+      down,
+      farLift,
+      island: opts.freeIsland,
+      eyeBias: 1.35,
+      lookBias: 0.35,
+    });
   } else {
     // Title shot: up glance pulls well back and high so the island + sky read.
     const lookY = opts.meadowY + HOME_TOWER_H * (0.34 + up * 0.28 - down * 0.08);

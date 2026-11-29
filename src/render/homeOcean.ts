@@ -22,10 +22,16 @@ function hexColor(name: string, fallback: string): Color {
   }
 }
 
+function isleUniform(islands: HomeOceanIsland[], index: number): Vector3 {
+  const isle = islands[index];
+  if (!isle || isle.r <= 0.05) return new Vector3(0, 0, 0);
+  return new Vector3(isle.x, isle.z, isle.r);
+}
+
 /**
  * Stormy ocean that fills every horizon around the home islands.
  * Free-play islet gets a lagoon (lower swell + teal); `uMood` calms the whole
- * sea during the free-enter sky lift.
+ * sea during the free-enter sky lift. Up to four island discs punch holes.
  */
 export function addHomeOcean(parent: Group, islands: HomeOceanIsland[]): Group {
   const root = new Group();
@@ -44,15 +50,15 @@ export function addHomeOcean(parent: Group, islands: HomeOceanIsland[]): Group {
   const calmMid = hexColor("--sky-ocean-1", "#2de2c8");
   const calmFoam = hexColor("--sky-beach-0", "#7af0ff");
 
-  const a0 = islands[0] ?? { x: 0, z: 0, r: 1 };
-  const a1 = islands[1] ?? { x: 0, z: 0, r: 0 };
-
   const mat = new ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uMood: { value: 0 },
-      uIsle0: { value: new Vector3(a0.x, a0.z, a0.r) },
-      uIsle1: { value: new Vector3(a1.x, a1.z, a1.r) },
+      uWaveRate: { value: 1 },
+      uIsle0: { value: isleUniform(islands, 0) },
+      uIsle1: { value: isleUniform(islands, 1) },
+      uIsle2: { value: isleUniform(islands, 2) },
+      uIsle3: { value: isleUniform(islands, 3) },
       uDeep: { value: deep },
       uMid: { value: mid },
       uFoam: { value: foam },
@@ -64,6 +70,7 @@ export function addHomeOcean(parent: Group, islands: HomeOceanIsland[]): Group {
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
+      uniform float uWaveRate;
       uniform float uAmp;
       uniform float uMood;
       uniform vec3 uIsle1;
@@ -93,7 +100,7 @@ export function addHomeOcean(parent: Group, islands: HomeOceanIsland[]): Group {
       void main() {
         vec3 pos = position;
         float calm = calmAt(pos.xz);
-        float h = wave(pos.xz, uTime);
+        float h = wave(pos.xz, uTime * uWaveRate);
         // Soft swell in the lagoon / after mood warms.
         float amp = uAmp * mix(1.0, 0.2, calm);
         pos.y += h * amp;
@@ -107,6 +114,8 @@ export function addHomeOcean(parent: Group, islands: HomeOceanIsland[]): Group {
     fragmentShader: /* glsl */ `
       uniform vec3 uIsle0;
       uniform vec3 uIsle1;
+      uniform vec3 uIsle2;
+      uniform vec3 uIsle3;
       uniform vec3 uDeep;
       uniform vec3 uMid;
       uniform vec3 uFoam;
@@ -119,15 +128,21 @@ export function addHomeOcean(parent: Group, islands: HomeOceanIsland[]): Group {
       varying float vCalm;
       varying vec3 vWorld;
 
+      float isleDist(vec3 isle, vec2 p) {
+        if (isle.z <= 0.05) return 1e9;
+        return length(p - isle.xy);
+      }
+
       void main() {
         vec2 p = vWorld.xz;
-        float d0 = length(p - uIsle0.xy);
+        float d0 = isleDist(uIsle0, p);
+        float d1 = isleDist(uIsle1, p);
+        float d2 = isleDist(uIsle2, p);
+        float d3 = isleDist(uIsle3, p);
         if (d0 < uIsle0.z * 0.92) discard;
-        float d1 = 1e9;
-        if (uIsle1.z > 0.05) {
-          d1 = length(p - uIsle1.xy);
-          if (d1 < uIsle1.z * 0.92) discard;
-        }
+        if (d1 < uIsle1.z * 0.92) discard;
+        if (d2 < uIsle2.z * 0.92) discard;
+        if (d3 < uIsle3.z * 0.92) discard;
 
         float band = clamp(vH * 0.55 + 0.5, 0.0, 1.0);
         band = floor(band * 4.0 + 0.001) / 4.0;
@@ -142,8 +157,8 @@ export function addHomeOcean(parent: Group, islands: HomeOceanIsland[]): Group {
         float calm = max(vCalm, uMood);
         vec3 col = mix(stormCol, calmCol, calm);
 
-        float nearR = max(uIsle0.z, max(uIsle1.z, 1.0));
-        float far = smoothstep(nearR * 2.5, nearR * 18.0, min(d0, d1));
+        float nearR = max(uIsle0.z, max(uIsle1.z, max(uIsle2.z, max(uIsle3.z, 1.0))));
+        float far = smoothstep(nearR * 2.5, nearR * 18.0, min(min(d0, d1), min(d2, d3)));
         // Horizon haze softens as the whole sea calms.
         col = mix(col, mix(uStorm, uCalmDeep, uMood), far * mix(0.45, 0.12, uMood));
 
@@ -189,4 +204,15 @@ export function setHomeOceanMood(ocean: Group, mood: number): void {
   const next = Math.max(0, Math.min(1, mood));
   if (Math.abs(u.value - next) < 0.002) return;
   u.value = next;
+}
+
+/** Multiplier on swell animation (1 = default, 0.1 = ten percent speed). */
+export function setHomeOceanWaveRate(ocean: Group, rate: number): void {
+  const mesh = ocean.children[0];
+  if (!(mesh instanceof Mesh)) return;
+  const mat = mesh.material;
+  if (!(mat instanceof ShaderMaterial)) return;
+  const u = mat.uniforms.uWaveRate;
+  if (!u) return;
+  u.value = Math.max(0, rate);
 }

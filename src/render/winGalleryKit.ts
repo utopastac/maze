@@ -75,8 +75,10 @@ export type WinSceneKind =
   | "venus"
   | "forest"
   | "rainforest"
-  | "disco";
+  | "disco"
+  | "summit";
 
+/** Random single-level win biomes — tower clear uses `TOWER_WIN_SCENE` instead. */
 export const WIN_SCENES: WinSceneKind[] = [
   "pasture",
   "beach",
@@ -94,7 +96,10 @@ export const WIN_SCENES: WinSceneKind[] = [
   "disco",
 ];
 
-export const GALLERY_SCENES = [...WIN_SCENES, "fail"] as const;
+/** Campaign / tower finale meadow — not in the random win pool. */
+export const TOWER_WIN_SCENE: WinSceneKind = "summit";
+
+export const GALLERY_SCENES = [...WIN_SCENES, TOWER_WIN_SCENE, "fail"] as const;
 
 export type GallerySceneId = (typeof GALLERY_SCENES)[number];
 
@@ -114,6 +119,7 @@ export const GALLERY_SCENE_SKY: Record<GallerySceneId, string> = {
   forest: "forest",
   rainforest: "rainforest",
   disco: "disco",
+  summit: "beach",
   fail: "sad",
 };
 
@@ -233,6 +239,7 @@ export const SCENE_ANIMALS: Record<WinSceneKind, AnimalKind[]> = {
   forest: ["deer", "rabbit", "fox", "owl"],
   rainforest: ["parrot", "frog", "toucan", "monkey"],
   disco: ["parrot", "cat", "dog", "pigeon"],
+  summit: ["cow", "sheep", "dog", "horse"],
 };
 
 export interface AnimalBit {
@@ -276,7 +283,7 @@ export function flatDisc(radius: number, mat: MeshToonMaterial): Mesh {
 }
 
 export function makeFloorMats(): Record<WinSceneKind, MeshToonMaterial> {
-  const kinds = WIN_SCENES;
+  const kinds: WinSceneKind[] = [...WIN_SCENES, TOWER_WIN_SCENE];
   const mats = {} as Record<WinSceneKind, MeshToonMaterial>;
   for (const kind of kinds) {
     const map = makeFloorTexture(kind);
@@ -363,7 +370,7 @@ function paintFloor(ctx: CanvasRenderingContext2D, size: number, kind: WinSceneK
   };
   const soft = (base: string, tint: string, amount: number): string => mixHex(base, tint, amount);
 
-  if (kind === "pasture" || kind === "orchard") {
+  if (kind === "pasture" || kind === "orchard" || kind === "summit") {
     const base = token("--maze-grass");
     const shade = soft(base, token("--maze-grass-dark"), 0.28);
     const lit = soft(base, token("--maze-leaf-lit"), 0.22);

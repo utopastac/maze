@@ -1,6 +1,8 @@
 import {
   BoxGeometry,
   CatmullRomCurve3,
+  CircleGeometry,
+  CylinderGeometry,
   Group,
   Mesh,
   MeshToonMaterial,
@@ -19,8 +21,17 @@ import {
 import {
   enableMeadowShadows,
   facet,
+  organicProps,
   token,
 } from "./boardMaterials.ts";
+import {
+  addHomeOcean,
+  setHomeOceanMood,
+  setHomeOceanWaveRate,
+  tickHomeOcean,
+} from "./homeOcean.ts";
+import { HOME_TOWER_H } from "./homeEnterConstants.ts";
+import { addOminousTower, type HomeTowerContext } from "./homeTower.ts";
 import {
   type WinSceneKind,
   GALLERY_SCENES,
@@ -108,6 +119,8 @@ export interface WinGalleryMats {
   flowerMats: MeshToonMaterial[];
   animalMats: AnimalMats;
   discoMats: MeshToonMaterial[];
+  /** Accent posts on the home / summit tower (maze frame mat). */
+  frameMat: MeshToonMaterial;
 }
 
 /** Win / fail meadow scenes: build, swap, and animate the victory gallery. */
@@ -120,6 +133,8 @@ export class WinGalleryScenes {
   meadowDiscoBall: Group | null = null;
   meadowLight: PointLight | null = null;
   meadowWinLetters: Group | null = null;
+  /** Calm tropical sea around the summit island (null on other meadows). */
+  meadowOcean: Group | null = null;
   /** Index into GALLERY_SCENES for the scene on show. */
   sceneIndex = 0;
 
@@ -141,6 +156,7 @@ export class WinGalleryScenes {
   private readonly flowerMats: MeshToonMaterial[];
   private readonly animalMats: AnimalMats;
   private readonly discoMats: MeshToonMaterial[];
+  private readonly frameMat: MeshToonMaterial;
 
   private readonly host: WinGalleryHost;
 
@@ -164,6 +180,7 @@ export class WinGalleryScenes {
     this.flowerMats = mats.flowerMats;
     this.animalMats = mats.animalMats;
     this.discoMats = mats.discoMats;
+    this.frameMat = mats.frameMat;
   }
 
   private get tower(): TowerLayout | null {
@@ -207,10 +224,12 @@ export class WinGalleryScenes {
     this.meadowDiscoBall = null;
     this.meadowLight = null;
     this.meadowWinLetters = null;
+    this.meadowOcean = null;
   }
 
   /** Per-frame meadow animation (flowers, animals, flames, disco, letters). */
-  tick(time: number, failed: boolean): void {
+  tick(time: number, failed: boolean, reduceMotion = false): void {
+    if (this.meadowOcean) tickHomeOcean(this.meadowOcean, time, reduceMotion);
     for (const [index, flower] of this.meadowFlowers.entries()) {
       const baseY = typeof flower.userData.baseY === "number"
         ? flower.userData.baseY
@@ -301,11 +320,20 @@ export class WinGalleryScenes {
     group.position.y = -MEADOW_DROP;
     group.visible = true;
     group.userData.generated = true;
-    this.fx.fireworkCooldown = 0.02 + Math.random() * 0.08;
+    const towerClear = kind === "summit";
+    this.fx.fireworkDensity = towerClear ? 2.4 : 1;
+    this.fx.fireworkCooldown = towerClear
+      ? 0
+      : 0.02 + Math.random() * 0.08;
+    if (towerClear) {
+      for (let i = 0; i < 6; i += 1) this.fx.launchFirework(group);
+    }
     if (kind === "beach") {
       this.addBeachTerrain(group, span);
       this.addPalms(group, span);
       this.addBeachScatter(group, span);
+    } else if (kind === "summit") {
+      this.addSummitIslandTerrain(group, span);
     } else {
       this.addGround(group, span, kind);
     }
@@ -349,9 +377,17 @@ export class WinGalleryScenes {
       this.addRainforest(group, span, river);
     } else if (kind === "disco") {
       this.addDiscoFloor(group, span);
+    } else if (kind === "summit") {
+      // Pasture meadow on a bright island — home tower tipping into the far sea.
+      const stream = meadowStream(span);
+      this.addRibbon(group, stream, this.streamDeepMat, this.streamMat);
+      this.addMixedTrees(group, span, stream);
+      this.addScatter(group, span, stream, this.groundMats.grassDark, true);
+      this.addSummitRuin(group, span);
     }
     // beach terrain/props already built above
-    const riverScene = kind === "pasture" || kind === "forest" || kind === "rainforest";
+    const riverScene =
+      kind === "pasture" || kind === "summit" || kind === "forest" || kind === "rainforest";
     this.addAnimals(group, span, kind, riverScene ? meadowStream(span) : null);
     this.addWinSign(group, span);
     enableMeadowShadows(group);
@@ -726,6 +762,7 @@ export class WinGalleryScenes {
       forest: this.groundMats.moss,
       rainforest: this.groundMats.canopy,
       disco: this.groundMats.discoFloorDark,
+      summit: this.groundMats.grassDark,
     };
     const ground = this.meadowGroundSpan(span);
     const pad = new Mesh(new BoxGeometry(ground, 0.22, ground), sideMats[kind]);
@@ -815,6 +852,97 @@ export class WinGalleryScenes {
     voxel(flag, this.groundMats.moonRock, 0.02, 0.35, 0.02, 0, 0.35, 0);
     voxel(flag, this.groundMats.fire, 0.14, 0.08, 0.02, 0.14, 0.58, 0);
     parent.add(flag);
+  }
+
+  /**
+   * Circular grass islet ringed by the free-play calm ocean (mood = tropical).
+   * Sand is the island body; grass sits inset on top so shore never z-fights.
+   */
+  private addSummitIslandTerrain(parent: Group, span: number): void {
+    const radius = span * 0.58;
+    const grassR = radius * 0.82;
+    const segments = 28;
+    const sand = this.groundMats.sand;
+    const sandDark = this.groundMats.sandDark;
+    const wet = this.groundMats.seabedSand;
+
+    // Underwater shelf + sand cliff — same stacking as the free-play islet.
+    const shelf = new Mesh(
+      new CylinderGeometry(radius * 1.1, radius * 1.2, 0.38, segments),
+      sandDark,
+    );
+    shelf.position.y = -0.28;
+    shelf.castShadow = organicProps;
+    shelf.receiveShadow = organicProps;
+    parent.add(shelf);
+
+    const pad = new Mesh(
+      new CylinderGeometry(radius, radius * 1.04, 0.32, segments),
+      sand,
+    );
+    pad.position.y = -0.08;
+    pad.castShadow = organicProps;
+    pad.receiveShadow = organicProps;
+    parent.add(pad);
+
+    const sandTop = new Mesh(new CircleGeometry(radius * 0.98, segments), sand);
+    sandTop.rotation.x = -Math.PI / 2;
+    sandTop.position.y = 0.085;
+    sandTop.receiveShadow = organicProps;
+    parent.add(sandTop);
+
+    // Wet tide on the sand apron (outside the grass disc).
+    const tide = new Mesh(
+      new RingGeometry(grassR * 0.98, radius * 0.98, segments),
+      wet,
+    );
+    tide.rotation.x = -Math.PI / 2;
+    tide.position.y = 0.09;
+    tide.receiveShadow = organicProps;
+    parent.add(tide);
+
+    // Inset meadow carpet — stops before the sand belt.
+    const floorMat = this.floorMats.summit;
+    const tiles = Math.max(4, Math.round((grassR * 2) / 2.4));
+    if (floorMat.map) {
+      floorMat.map.repeat.set(tiles, tiles);
+      floorMat.map.needsUpdate = true;
+    }
+    const meadow = new Mesh(new CircleGeometry(grassR, segments), floorMat);
+    meadow.rotation.x = -Math.PI / 2;
+    meadow.position.y = 0.1;
+    meadow.receiveShadow = organicProps;
+    parent.add(meadow);
+
+    const ocean = addHomeOcean(parent, [{ x: 0, z: 0, r: radius }]);
+    setHomeOceanMood(ocean, 1);
+    setHomeOceanWaveRate(ocean, 0.1);
+    this.meadowOcean = ocean;
+  }
+
+  /**
+   * Same 100-floor home tower, far out in the sea — offset right and tipping in.
+   */
+  private addSummitRuin(parent: Group, span: number): void {
+    const islandR = span * 0.58;
+    const hold = new Group();
+    // Past the lagoon horizon, right of center; base sunk so the lean reads as drowning.
+    hold.position.set(islandR * 1.65, -HOME_TOWER_H * 0.14, -islandR * 3.35);
+    hold.rotation.x = -0.42;
+    hold.rotation.z = -0.28;
+    hold.rotation.y = 0.4;
+    const ctx: HomeTowerContext = {
+      groundMats: this.groundMats,
+      frameMat: this.frameMat,
+      onFloorMat: () => {},
+      onWallMat: () => {},
+      onTowerDoorRoot: () => {},
+      onFreeDoorRoot: () => {},
+      onCreateDoorRoot: () => {},
+      onSavedDoorRoot: () => {},
+    };
+    addOminousTower(ctx, hold, span);
+    parent.add(hold);
   }
 
   private addVenusField(parent: Group, span: number): void {

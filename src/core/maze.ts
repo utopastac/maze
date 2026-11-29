@@ -755,8 +755,9 @@ export function paintSwitch(maze: Maze, cell: GridPoint): void {
   maze.tiles.push({ kind: "switch", c: cell.c, r: cell.r, tone: nextSwitchTone(maze), wall: null });
 }
 
+/** Link a pending switch to an interior wall, closing the seam if needed. */
 export function bindSwitchWall(maze: Maze, wall: WallRef): void {
-  if (!interiorClosed(maze, wall.axis, wall.c, wall.r)) return;
+  if (!interiorInside(maze, wall)) return;
   for (const tile of maze.tiles) {
     if (tile.kind === "switch" && tile.wall && sameWall(tile.wall, wall)) {
       tile.wall = null;
@@ -766,6 +767,7 @@ export function bindSwitchWall(maze: Maze, wall: WallRef): void {
   for (let i = maze.tiles.length - 1; i >= 0; i -= 1) {
     const tile = maze.tiles[i];
     if (tile?.kind === "switch" && tile.wall === null) {
+      setInteriorWall(maze, wall.axis, wall.c, wall.r, true);
       tile.wall = { axis: wall.axis, c: wall.c, r: wall.r };
       return;
     }

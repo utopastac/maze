@@ -9,16 +9,26 @@ import {
   Texture,
   TextureLoader,
 } from "three";
+import { WARP_COLOR_COUNT } from "../core/maze.ts";
 import {
   FLOOR_THEMES,
   type FloorThemeId,
 } from "../core/theme.ts";
 import crumbleUrl from "../../texture-imports/crumble.png";
+import blockUrl from "../../texture-imports/tiles/block.png";
 import boostUrl from "../../texture-imports/tiles/boost.png";
 import goalUrl from "../../texture-imports/tiles/goal.png";
 import iceUrl from "../../texture-imports/tiles/ice.png";
+import pitUrl from "../../texture-imports/tiles/pit.png";
+import startUrl from "../../texture-imports/tiles/start.png";
 import switchUrl from "../../texture-imports/tiles/switch.png";
 import warpUrl from "../../texture-imports/tiles/warp.png";
+import warp0Url from "../../texture-imports/tiles/warp-0.png";
+import warp1Url from "../../texture-imports/tiles/warp-1.png";
+import warp2Url from "../../texture-imports/tiles/warp-2.png";
+import warp3Url from "../../texture-imports/tiles/warp-3.png";
+import warp4Url from "../../texture-imports/tiles/warp-4.png";
+import warp5Url from "../../texture-imports/tiles/warp-5.png";
 import castleFloorUrl from "../../texture-imports/themes/castle-floor.png";
 import castleWallUrl from "../../texture-imports/themes/castle-wall.png";
 import desertFloorUrl from "../../texture-imports/themes/desert-floor.png";
@@ -34,6 +44,17 @@ import tombWallUrl from "../../texture-imports/themes/tomb-wall.png";
 
 export const SPECIAL_TILES = ["boost", "warp", "ice", "switch", "goal"] as const;
 export type SpecialTileId = (typeof SPECIAL_TILES)[number];
+
+/** Extra board PNGs for 2D editor / thumbnails (not loaded as Three maps yet). */
+export const PREVIEW_TILES = ["pit", "start", "block"] as const;
+export type PreviewTileId = (typeof PREVIEW_TILES)[number];
+
+export const WARP_COLOR_TILES = [0, 1, 2, 3, 4, 5] as const;
+export type WarpColorTileId = (typeof WARP_COLOR_TILES)[number];
+
+if (WARP_COLOR_TILES.length !== WARP_COLOR_COUNT) {
+  throw new Error("WARP_COLOR_TILES must match WARP_COLOR_COUNT");
+}
 
 const THEME_FLOOR_URL: Record<FloorThemeId, string> = {
   futuristic: futuristicFloorUrl,
@@ -61,6 +82,21 @@ const SPECIAL_URL: Record<SpecialTileId, string> = {
   goal: goalUrl,
 };
 
+const PREVIEW_URL: Record<PreviewTileId, string> = {
+  pit: pitUrl,
+  start: startUrl,
+  block: blockUrl,
+};
+
+const WARP_COLOR_URL: Record<WarpColorTileId, string> = {
+  0: warp0Url,
+  1: warp1Url,
+  2: warp2Url,
+  3: warp3Url,
+  4: warp4Url,
+  5: warp5Url,
+};
+
 let crumble: Texture | null = null;
 const floors = new Map<FloorThemeId, Texture>();
 const walls = new Map<FloorThemeId, Texture>();
@@ -70,6 +106,26 @@ let loaded = false;
 /** Vite URL for 2D editor / thumbnail CSS (`--maze-crumble-tex`). */
 export function crumbleTextureUrl(): string {
   return crumbleUrl;
+}
+
+/** Vite URL for 2D editor / thumbnail CSS (`--maze-*-tex`). */
+export function specialTileTextureUrl(id: SpecialTileId): string {
+  return SPECIAL_URL[id];
+}
+
+/** Vite URL for 2D-only board tiles (`--maze-*-tex`). */
+export function previewTileTextureUrl(id: PreviewTileId): string {
+  return PREVIEW_URL[id];
+}
+
+/** Vite URL for per-color warp tiles (`--maze-warp-N-tex`). */
+export function warpColorTextureUrl(id: WarpColorTileId): string {
+  return WARP_COLOR_URL[id];
+}
+
+/** Vite URL for theme floor PNGs (`--theme-*-floor-tex`). */
+export function themeFloorTextureUrl(id: FloorThemeId): string {
+  return THEME_FLOOR_URL[id];
 }
 
 export async function loadTileTextures(): Promise<void> {

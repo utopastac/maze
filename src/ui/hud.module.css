@@ -392,6 +392,12 @@
       stroke-linejoin: miter;
       stroke-width: 2;
       shape-rendering: crispEdges;
+
+      &:global(.pixel-icon) {
+        stroke: none;
+        fill: currentColor;
+        image-rendering: pixelated;
+      }
     }
   }
 

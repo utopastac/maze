@@ -28,7 +28,8 @@ const STICK_LIFT = 0.035;
 const STICK_SINK = 0.02;
 const CRUMBLE_HOLD = 0.7;
 const CRUMBLE_REGEN = 5;
-const SWITCH_SPEED = 1.15;
+/** Max tangent speed while on a switch plate (still a pause, not a drive-by). */
+const SWITCH_SPEED = 1.85;
 const ICE_DAMP = 0.08;
 const STAR_TIME = 7;
 const STAR_SCALE = 1.75;

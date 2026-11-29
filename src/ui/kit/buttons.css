@@ -30,6 +30,13 @@
     stroke-width: 2;
     shape-rendering: crispEdges;
     pointer-events: none;
+
+    &.pixel-icon {
+      stroke: none;
+      fill: currentColor;
+      image-rendering: pixelated;
+      shape-rendering: crispEdges;
+    }
   }
 
   &.selected,

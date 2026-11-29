@@ -11,17 +11,16 @@
     calc(var(--safe-bottom) + 8px)
     calc(var(--safe-left) + 8px);
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.35s ease;
+  transform: translate3d(0, 100%, 0);
+  transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
 
   &[data-phase="in"] {
-    opacity: 1;
+    transform: translate3d(0, 0, 0);
     pointer-events: auto;
+  }
 
-    & .card {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 }
 
@@ -46,11 +45,6 @@
   background: var(--panel-fill);
   box-shadow: var(--panel-shadow);
   color: var(--ink);
-  opacity: 0;
-  transform: translate3d(0, 14px, 0);
-  transition:
-    opacity 0.2s ease,
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   overflow: hidden;
 }
 

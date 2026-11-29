@@ -68,6 +68,7 @@ import {
   HOME_BACKDROP_SPAN,
   HOME_ISLAND_SPAN_MULT,
   HOME_TOWER_H,
+  type HomeViewMode,
 } from "./homeEnterConstants.ts";
 import {
   addBarrenRocks,
@@ -76,6 +77,7 @@ import {
   type HomeTowerContext,
 } from "./homeTower.ts";
 import { addFreePlayIsland } from "./homeFreeIsland.ts";
+import { addCreateIsland, addSavedIsland } from "./homePathIslands.ts";
 import { addHomeOcean, setHomeOceanMood, tickHomeOcean } from "./homeOcean.ts";
 import { addHomeSkyLogo, tickHomeSkyLogo } from "./homeSkyLogo.ts";
 import { BoardEffects } from "./boardEffects.ts";
@@ -123,6 +125,7 @@ import {
 import {
   type WinSceneKind,
   WIN_SCENES,
+  TOWER_WIN_SCENE,
   GALLERY_SCENES,
   makeFloorMats,
   makeFailFloorMat,
@@ -136,7 +139,7 @@ const PICKUP_ICON_SCALE = 0.55;
 const WARP_GATE_R = 0.3;
 const WARP_GATE_H = 0.58;
 const WARP_GATE_ALPHA = 0.38;
-const SWITCH_CUBE = 0.28;
+const SWITCH_CUBE = 0.48;
 const SWITCH_CUBE_ALPHA = 0.45;
 const EXIT_GATE_R = 0.34;
 const EXIT_GATE_H = 0.58;
@@ -180,11 +183,9 @@ export class MazeWorld {
   private readonly treeMats: TreeMats;
   private readonly flowerMats: MeshToonMaterial[];
   private readonly animalMats: AnimalMats;
-  private readonly boostMarkMat: MeshToonMaterial;
   private readonly warpMats: MeshToonMaterial[];
   private readonly warpGateMats: MeshToonMaterial[];
   private readonly exitGateMat: MeshToonMaterial;
-  private readonly iceMarkMat: MeshToonMaterial;
   private readonly switchCubeMats: MeshToonMaterial[];
   private readonly gateMeshes: Mesh[] = [];
   private readonly oneWayMeshes: Mesh[] = [];
@@ -242,7 +243,7 @@ export class MazeWorld {
   private failed = false;
   private homeBackdrop = false;
   private homeOrbit = 0;
-  private homeView: "menu" | "tower" | "free" = "menu";
+  private homeView: HomeViewMode = "menu";
   private homeViewBlend = 1;
   /** 0..1 fly-in from a distant title shot (1 = settled). */
   private homeArriveT = 1;
@@ -279,6 +280,7 @@ export class MazeWorld {
   private readonly playGlance = new PlayCameraGlance();
   private meadowCamT = 0;
   private meadowCamLive = false;
+  private meadowCamSecs = MEADOW_CAM_SECS;
   private readonly meadowCamFromPos = new Vector3();
   private readonly meadowCamFromLook = new Vector3();
   private readonly meadowCamEye = new Vector3();
@@ -510,7 +512,6 @@ export class MazeWorld {
     this.floorMats = makeFloorMats();
     this.startRingMat = glow(token("--maze-start-mark"));
     this.startRingMat.emissiveIntensity = 0.28;
-    this.boostMarkMat = glow(token("--maze-boost-mark"));
     this.warpMats = Array.from({ length: WARP_COLOR_COUNT }, (_, index) => glow(token(`--maze-warp-${index}`)));
     this.warpGateMats = Array.from({ length: WARP_COLOR_COUNT }, (_, index) => {
       const mat = glow(token(`--maze-warp-${index}`));
@@ -523,7 +524,6 @@ export class MazeWorld {
     this.exitGateMat.transparent = true;
     this.exitGateMat.opacity = EXIT_GATE_ALPHA;
     this.exitGateMat.depthWrite = false;
-    this.iceMarkMat = glow(token("--maze-ice-mark"));
     this.switchCubeMats = Array.from({ length: SWITCH_COLOR_COUNT }, (_, index) => {
       const mat = glow(token(`--maze-switch-${index}`));
       mat.transparent = true;
@@ -670,6 +670,7 @@ export class MazeWorld {
         flowerMats: this.flowerMats,
         animalMats: this.animalMats,
         discoMats: this.discoMats,
+        frameMat: this.materials.frame,
       },
     );
   }
@@ -688,6 +689,7 @@ export class MazeWorld {
     this.restoreHomeLighting();
     this.meadowCamLive = false;
     this.meadowCamT = 0;
+    this.meadowCamSecs = MEADOW_CAM_SECS;
     this.clearMeadow();
     this.clearGenerated();
     this.key.shadow.camera.far = 40;
@@ -727,7 +729,8 @@ export class MazeWorld {
     this.shatterRoofAt(this.topFloorIndex());
   }
 
-  shatterEscape(): void {
+  /** Blow the exit open and drop into a win meadow (`towerClear` forces the summit scene). */
+  shatterEscape(towerClear = false): void {
     const index = this.topFloorIndex();
     const group = index >= 0 ? this.floorGroups[index] : null;
     const blast = group
@@ -739,7 +742,14 @@ export class MazeWorld {
     this.escaped = true;
     this.failed = false;
     this.clearGoalMarkers();
-    this.gallery.sceneIndex = Math.floor(Math.random() * WIN_SCENES.length);
+    if (towerClear) {
+      const summit = GALLERY_SCENES.indexOf(TOWER_WIN_SCENE);
+      this.gallery.sceneIndex = summit >= 0 ? summit : 0;
+      this.meadowCamSecs = MEADOW_CAM_SECS * 1.65;
+    } else {
+      this.gallery.sceneIndex = Math.floor(Math.random() * WIN_SCENES.length);
+      this.meadowCamSecs = MEADOW_CAM_SECS;
+    }
     this.gallery.applyWinScene(this.gallery.sceneIndex);
     this.beginMeadowCamera();
   }
@@ -889,8 +899,8 @@ export class MazeWorld {
     this.syncVoidSky(this.lastTime);
   }
 
-  /** Crane between title / tower summit / free-play islet shots. */
-  setHomeView(mode: "menu" | "tower" | "free", snap = false): void {
+  /** Crane between title / tower summit / path-islet shots. */
+  setHomeView(mode: HomeViewMode, snap = false): void {
     if (!this.homeBackdrop) return;
     if (this.homeView === mode && this.homeViewBlend >= 1) return;
     this.homeViewFromEye.copy(this.camera.position);
@@ -900,7 +910,7 @@ export class MazeWorld {
     this.placeCamera();
   }
 
-  homeViewMode(): "menu" | "tower" | "free" {
+  homeViewMode(): HomeViewMode {
     return this.homeView;
   }
 
@@ -974,7 +984,7 @@ export class MazeWorld {
     const dt = Math.min(0.05, Math.max(0, time - this.lastTime));
     this.lastTime = time;
     if (!this.reduceMotion) {
-      this.homeOrbit += dt * (this.homeView === "tower" ? 0.045 : 0.09);
+      this.homeOrbit += dt * (this.homeView === "tower" ? 0.045 : 0.085);
       if (this.homeViewBlend < 1) {
         this.homeViewBlend = Math.min(1, this.homeViewBlend + dt / 2.75);
       }
@@ -1343,8 +1353,6 @@ export class MazeWorld {
         }
       }
     }
-    this.boostMarkMat.emissiveIntensity = 0.55 + Math.sin(time * 4.5) * 0.28;
-    this.iceMarkMat.emissiveIntensity = 0.35 + Math.sin(time * 1.6) * 0.12;
     for (const [index, mat] of this.warpMats.entries()) {
       const pulse = 0.55 + Math.sin(time * 2.2 + index * 0.7) * 0.25;
       mat.emissiveIntensity = pulse;
@@ -1540,7 +1548,7 @@ export class MazeWorld {
         if (!this.reduceMotion) {
           const tone = (cube.userData.tone as number | undefined) ?? 0;
           const source = this.switchCubeMats[tone % SWITCH_COLOR_COUNT] ?? this.switchCubeMats[0]!;
-          this.fx.spawnShards(cube, boardQuat, blast, 16, 0.1, source, 0.85);
+          this.fx.spawnShards(cube, boardQuat, blast, 18, 0.14, source, 0.85);
         }
         continue;
       }
@@ -1884,6 +1892,10 @@ export class MazeWorld {
         continue;
       }
       const geo = new BoxGeometry(piece.hx * 2, piece.hy * 2, piece.hz * 2);
+      if (piece.kind === "boost" && piece.dir) {
+        const dir = DIRECTION_VECTOR[piece.dir];
+        geo.rotateY(Math.atan2(-dir.x, -dir.z));
+      }
       geo.translate(piece.x, piece.y, piece.z);
       const list = groups.get(piece.kind) ?? [];
       list.push(geo);
@@ -2027,10 +2039,14 @@ export class MazeWorld {
       palm: this.palmMat,
       palmLit: this.palmLitMat,
     });
+    const createIsle = addCreateIsland(homeCtx, group, span, this.materials.frame);
+    const savedIsle = addSavedIsland(homeCtx, group, span, this.groundMats.winNeon);
     this.homeFreeIslandAt.set(freeIsle.x, 0, freeIsle.z);
     this.homeOcean = addHomeOcean(group, [
       { x: 0, z: 0, r: span * 0.52 },
       { x: freeIsle.x, z: freeIsle.z, r: freeIsle.radius },
+      { x: createIsle.x, z: createIsle.z, r: createIsle.radius },
+      { x: savedIsle.x, z: savedIsle.z, r: savedIsle.radius },
     ]);
 
     const pad = new Mesh(new BoxGeometry(span, 0.42, span), this.groundMats.failGroundDark);
@@ -2100,6 +2116,9 @@ export class MazeWorld {
       onFreeDoorRoot: (root) => {
         this.homeFreeDoorRoot = root;
       },
+      // Create/saved hatches are set dressing for the orbit shot (no enter dive).
+      onCreateDoorRoot: () => {},
+      onSavedDoorRoot: () => {},
     };
   }
 
@@ -2168,6 +2187,7 @@ export class MazeWorld {
     const a = Math.max(0, amount);
     if (this.homeTowerFloorMat) this.homeTowerFloorMat.emissiveIntensity = a * 0.9;
     if (this.homeTowerWallMat) this.homeTowerWallMat.emissiveIntensity = a;
+    this.voidSky.setLightningFlash(a);
   }
 
   private strikeLightning(): void {
@@ -2315,6 +2335,7 @@ export class MazeWorld {
       this.lightningLight = null;
     }
     this.dropLightningBolt();
+    this.setTowerLightningFlash(0);
   }
 
   private clearMeadow(): void {
@@ -2359,7 +2380,7 @@ export class MazeWorld {
       this.meadowCamT = 1;
       return;
     }
-    this.meadowCamT = Math.min(1, this.meadowCamT + dt / MEADOW_CAM_SECS);
+    this.meadowCamT = Math.min(1, this.meadowCamT + dt / this.meadowCamSecs);
   }
 
   private placeCamera(): void {
@@ -2504,20 +2525,6 @@ export class MazeWorld {
   }
 
   private addTileMarks(parent: Group, layout: MazeLayout): void {
-    for (const boost of layout.boosts) {
-      const group = new Group();
-      const dir = DIRECTION_VECTOR[boost.dir];
-      group.position.set(boost.x, 0.03, boost.z);
-      group.rotation.y = Math.atan2(-dir.x, -dir.z);
-      for (const z of [0.18, -0.16]) {
-        const arrow = new Mesh(this.arrowGeometry, this.boostMarkMat);
-        arrow.position.z = z;
-        arrow.renderOrder = 2;
-        group.add(arrow);
-      }
-      parent.add(group);
-    }
-
     for (const warp of layout.warps) {
       const tone = warp.pair % WARP_COLOR_COUNT;
       const mat = this.warpMats[tone];
@@ -2539,19 +2546,6 @@ export class MazeWorld {
       spin.add(ring, disc, gate);
       this.warpSpins.push(spin);
       parent.add(spin);
-    }
-
-    for (const ice of layout.ices) {
-      const group = new Group();
-      group.position.set(ice.x, 0.02, ice.z);
-      group.rotation.y = 0.55;
-      for (const z of [-0.14, 0, 0.14]) {
-        const streak = new Mesh(new BoxGeometry(0.42, 0.024, 0.06), this.iceMarkMat);
-        streak.position.z = z;
-        streak.renderOrder = 2;
-        group.add(streak);
-      }
-      parent.add(group);
     }
 
     for (const plate of layout.switches) {
@@ -2603,6 +2597,7 @@ export class MazeWorld {
     mesh.receiveShadow = false;
     mesh.userData.restX = piece.x;
     mesh.userData.restY = piece.y;
+    mesh.userData.restZ = piece.z;
     if (piece.kind === "crumble") {
       mesh.userData.owned = true;
       mesh.userData.cell = piece.cell ?? "";
@@ -2620,6 +2615,8 @@ export class MazeWorld {
       mesh.userData.slab = slab;
       mesh.userData.chunks = crumbleChunks(mesh, piece, chunkMat);
       mesh.userData.apart = 0;
+      mesh.userData.dustAt = 0;
+      mesh.userData.burst = false;
       const well = makeCrumbleWell(piece, this.materials.pit, this.materials.lip, this.voidStarMat);
       well.visible = false;
       mesh.add(well);
@@ -2846,25 +2843,51 @@ export class MazeWorld {
         continue;
       }
       const info = crumble.get(mesh.userData.cell as string);
-      mesh.position.x = mesh.userData.restX as number;
-      mesh.position.y = mesh.userData.restY as number;
+      const restX = mesh.userData.restX as number;
+      const restY = mesh.userData.restY as number;
+      const restZ = mesh.userData.restZ as number;
       mesh.visible = true;
       const progress = info?.progress ?? 0;
       const gone = info?.gone === true;
       const apart = mesh.userData.apart as number;
       const target = gone ? 1 : 0;
-      const next = this.reduceMotion ? target : apart + (target - apart) * 0.16;
+      const next = this.reduceMotion ? target : apart + (target - apart) * 0.18;
       mesh.userData.apart = next;
-      const crack = gone ? 1 : progress;
-      const chunkMat = mesh.userData.chunkMat;
-      if (chunkMat instanceof MeshToonMaterial) chunkMat.emissiveIntensity = 0.04 + crack * 0.9 * (1 - next);
+      const warning = progress > 0 && !gone;
+      const collapsing = gone || next > 0.02;
+
+      if (warning && !this.reduceMotion) {
+        const shake = 0.014 + progress * 0.038;
+        mesh.position.x = restX + Math.sin(time * 52) * shake;
+        mesh.position.y = restY + Math.sin(time * 61) * shake * 0.4;
+        mesh.position.z = restZ + Math.cos(time * 47) * shake;
+        const dustAt = mesh.userData.dustAt as number;
+        if (time - dustAt > 0.07) {
+          mesh.userData.dustAt = time;
+          const puffs = 1 + Math.floor(progress * 3);
+          this.fx.spawnCrumbleDust(mesh, this.board.quaternion, puffs, false);
+        }
+      } else {
+        mesh.position.set(restX, restY, restZ);
+      }
+
+      if (gone && !mesh.userData.burst && !this.reduceMotion) {
+        mesh.userData.burst = true;
+        this.board.updateWorldMatrix(true, true);
+        this.fx.spawnCrumbleDust(mesh, this.board.quaternion, 14, true);
+      }
+      if (!gone) mesh.userData.burst = false;
+
       const slab = mesh.userData.slab as Mesh | undefined;
-      const breaking = crack > 0.12 || gone;
       if (slab) {
-        slab.visible = !breaking;
-        if (!breaking) {
-          slab.position.y = this.reduceMotion ? 0 : Math.sin(time * 22) * 0.006 * crack;
-          slab.rotation.y = this.reduceMotion ? 0 : Math.sin(time * 17) * 0.01 * crack;
+        slab.visible = !collapsing;
+        if (warning && !this.reduceMotion) {
+          const tip = progress * 0.05;
+          slab.rotation.x = Math.sin(time * 41) * tip;
+          slab.rotation.z = Math.cos(time * 33) * tip;
+          slab.rotation.y = Math.sin(time * 27) * tip * 0.8;
+        } else {
+          slab.rotation.set(0, 0, 0);
         }
       }
       const chunks = mesh.userData.chunks as Mesh[];
@@ -2872,16 +2895,16 @@ export class MazeWorld {
         const dx = chunk.userData.dirX as number;
         const dz = chunk.userData.dirZ as number;
         const tilt = chunk.userData.tilt as number;
-        const spread = crack * 0.034 + next * 0.2;
-        const sink = crack * crack * 0.07 + next * 1.05;
+        const spread = next * 0.22;
+        const sink = next * next * 1.05;
         chunk.position.x = (chunk.userData.restX as number) + dx * spread;
         chunk.position.z = (chunk.userData.restZ as number) + dz * spread;
         chunk.position.y = -sink;
-        const spin = this.reduceMotion ? 0 : (crack * 0.45 + next * 1.8) * tilt;
+        const spin = this.reduceMotion ? 0 : next * 1.8 * tilt;
         chunk.rotation.x = dz * spin * 0.4;
         chunk.rotation.z = -dx * spin * 0.4;
         chunk.rotation.y = this.reduceMotion ? 0 : Math.sin(time * 2.4 + tilt) * next * 0.6;
-        chunk.visible = breaking && next < 0.94;
+        chunk.visible = collapsing && next < 0.94;
       }
       const well = mesh.userData.well as Group | undefined;
       if (well) well.visible = gone || next > 0.55;

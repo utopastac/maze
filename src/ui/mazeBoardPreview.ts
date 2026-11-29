@@ -10,7 +10,7 @@ import {
   type WallAxis,
 } from "../core/maze.ts";
 import { parseFloorTheme } from "../core/theme.ts";
-import { installCrumblePreviewCss } from "../render/crumblePaint.ts";
+import { installTilePreviewCss } from "../render/tilePreviewCss.ts";
 import editor from "./editor.module.css";
 import { setPickupIcon, type CellMarkIcon } from "./icons.ts";
 import {
@@ -22,7 +22,7 @@ import styles from "./mazeBoardPreview.module.css";
 
 /** Read-only board that matches the level editor’s cell/wall look. */
 export function renderMazeBoardPreview(maze: Maze, opts: { showGoal?: boolean; landing?: boolean } = {}): HTMLElement {
-  installCrumblePreviewCss();
+  installTilePreviewCss();
   const showGoal = opts.showGoal !== false;
   const theme = parseFloorTheme(maze.theme);
   const wrap = document.createElement("div");
@@ -112,9 +112,7 @@ export function renderMazeBoardPreview(maze: Maze, opts: { showGoal?: boolean; l
             ? "wings"
             : showGhost
               ? "ghost"
-              : paint.kind === "boost" && paint.dir
-                ? ({ n: "north", e: "east", s: "south", w: "west" } as const)[paint.dir]
-                : null;
+              : null;
     const pickup = cell.firstElementChild as HTMLElement | null;
     if (pickup) setPickupIcon(pickup, pickupKind);
   }

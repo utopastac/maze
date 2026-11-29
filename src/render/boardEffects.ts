@@ -75,6 +75,8 @@ export class BoardEffects {
   private readonly fireworks: FireworkBit[] = [];
   private readonly raindrops: RainBit[] = [];
   fireworkCooldown = 0;
+  /** 1 = normal win meadow; higher = denser tower-clear salvos. */
+  fireworkDensity = 1;
   rainCooldown = 0;
   private warmed = false;
   private readonly scene: Scene;
@@ -143,6 +145,66 @@ export class BoardEffects {
   /** Keep in-flight debris attached to the board when floors rebase. */
   shiftDebris(offset: Vector3): void {
     for (const bit of this.debris) bit.mesh.position.add(offset);
+  }
+
+  /** Small stone chips for crumble warn / break — muted browns, no glow. */
+  spawnCrumbleDust(
+    from: Mesh,
+    boardQuat: Quaternion,
+    count: number,
+    burst: boolean,
+  ): void {
+    const origin = from.getWorldPosition(new Vector3());
+    const colors = [
+      token("--maze-crumble"),
+      token("--maze-crumble-crack"),
+      "#6e5c48",
+      "#a09078",
+    ];
+    for (let i = 0; i < count; i += 1) {
+      const size = burst ? 0.05 + Math.random() * 0.07 : 0.028 + Math.random() * 0.04;
+      const geo = new BoxGeometry(
+        size * (0.6 + Math.random()),
+        size * (0.5 + Math.random()),
+        size * (0.5 + Math.random()),
+      );
+      const mat = new MeshBasicMaterial({
+        color: colors[i % colors.length]!,
+        transparent: true,
+        opacity: burst ? 0.9 : 0.75,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const mesh = new Mesh(geo, mat);
+      const angle = Math.random() * Math.PI * 2;
+      const radius = Math.random() * (burst ? 0.28 : 0.16);
+      mesh.position.set(
+        origin.x + Math.cos(angle) * radius,
+        origin.y + 0.04 + Math.random() * 0.08,
+        origin.z + Math.sin(angle) * radius,
+      );
+      mesh.quaternion.copy(boardQuat);
+      const speed = burst ? 1.1 + Math.random() * 1.8 : 0.45 + Math.random() * 0.9;
+      const vel = new Vector3(
+        Math.cos(angle) * speed,
+        (burst ? 1.4 : 0.7) + Math.random() * (burst ? 1.6 : 0.9),
+        Math.sin(angle) * speed,
+      );
+      const spin = new Vector3(
+        (Math.random() - 0.5) * 12,
+        (Math.random() - 0.5) * 12,
+        (Math.random() - 0.5) * 12,
+      );
+      this.scene.add(mesh);
+      this.debris.push({
+        mesh,
+        vel,
+        spin,
+        delay: Math.random() * 0.02,
+        age: 0,
+        life: burst ? 0.7 + Math.random() * 0.35 : 0.35 + Math.random() * 0.25,
+      });
+    }
   }
 
   spawnShards(
@@ -334,10 +396,11 @@ export class BoardEffects {
     }
     this.fireworkCooldown -= dt;
     if (this.fireworkCooldown <= 0) {
-      const salvos = 2 + Math.floor(Math.random() * 3);
+      const density = Math.max(1, this.fireworkDensity);
+      const salvos = Math.round((2 + Math.floor(Math.random() * 3)) * density);
       for (let i = 0; i < salvos; i += 1) this.launchFirework(meadow);
-      this.fireworkCooldown = 0.12 + Math.random() * 0.28;
-      if (Math.random() < 0.45) this.fireworkCooldown *= 0.35;
+      this.fireworkCooldown = (0.12 + Math.random() * 0.28) / density;
+      if (Math.random() < 0.45 + density * 0.1) this.fireworkCooldown *= 0.35;
     }
     for (let i = this.fireworks.length - 1; i >= 0; i -= 1) {
       const bit = this.fireworks[i];
@@ -429,6 +492,7 @@ export class BoardEffects {
     for (const bit of this.fireworks) this.dropFirework(bit);
     this.fireworks.length = 0;
     this.fireworkCooldown = 0;
+    this.fireworkDensity = 1;
   }
 
   tickRain(dt: number): void {

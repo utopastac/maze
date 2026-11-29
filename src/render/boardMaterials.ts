@@ -202,8 +202,6 @@ export function makeCrumbleMat(): MeshToonMaterial {
   return new MeshToonMaterial({
     color: "#ffffff",
     map: crumbleTexture(),
-    emissive: token("--maze-crumble-mark"),
-    emissiveIntensity: 0.03,
     gradientMap: ramp,
   });
 }

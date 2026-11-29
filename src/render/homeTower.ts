@@ -23,6 +23,10 @@ export interface HomeTowerContext {
   onTowerDoorRoot: (root: Group) => void;
   /** Free-play trapdoor root (enter-play hatch approach). */
   onFreeDoorRoot: (root: Group) => void;
+  /** Create-path workshop trapdoor. */
+  onCreateDoorRoot: (root: Group) => void;
+  /** Saved-path archive trapdoor. */
+  onSavedDoorRoot: (root: Group) => void;
 }
 
 /** A few slumped hovels clinging to the barren ring around the tower. */

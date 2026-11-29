@@ -11,17 +11,16 @@
     calc(var(--safe-bottom) + 8px)
     calc(var(--safe-left) + 8px);
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.35s ease;
+  transform: translate3d(0, 100%, 0);
+  transition: transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
 
   &[data-phase="in"] {
-    opacity: 1;
+    transform: translate3d(0, 0, 0);
     pointer-events: auto;
+  }
 
-    & .card {
-      opacity: 1;
-      transform: translate3d(0, 0, 0);
-    }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 
   &[data-mode="share"] :is([data-campaign-only]) {
@@ -56,11 +55,6 @@
   overflow: hidden;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  opacity: 0;
-  transform: translate3d(0, 14px, 0);
-  transition:
-    opacity 0.2s ease,
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .body {
@@ -1317,6 +1311,7 @@ button.deleteBtn {
 
   &[data-theme="futuristic"] {
     --maze-floor: var(--theme-futuristic-floor);
+    --maze-floor-tex: var(--theme-futuristic-floor-tex);
     --maze-wall: var(--theme-futuristic-wall);
     --maze-grout: var(--theme-futuristic-grout);
     --maze-frame: var(--theme-futuristic-frame);
@@ -1324,6 +1319,7 @@ button.deleteBtn {
 
   &[data-theme="desert"] {
     --maze-floor: var(--theme-desert-floor);
+    --maze-floor-tex: var(--theme-desert-floor-tex);
     --maze-wall: var(--theme-desert-wall);
     --maze-grout: var(--theme-desert-grout);
     --maze-frame: var(--theme-desert-frame);
@@ -1331,6 +1327,7 @@ button.deleteBtn {
 
   &[data-theme="castle"] {
     --maze-floor: var(--theme-castle-floor);
+    --maze-floor-tex: var(--theme-castle-floor-tex);
     --maze-wall: var(--theme-castle-wall);
     --maze-grout: var(--theme-castle-grout);
     --maze-frame: var(--theme-castle-frame);
@@ -1338,6 +1335,7 @@ button.deleteBtn {
 
   &[data-theme="tomb"] {
     --maze-floor: var(--theme-tomb-floor);
+    --maze-floor-tex: var(--theme-tomb-floor-tex);
     --maze-wall: var(--theme-tomb-wall);
     --maze-grout: var(--theme-tomb-grout);
     --maze-frame: var(--theme-tomb-frame);
@@ -1345,6 +1343,7 @@ button.deleteBtn {
 
   &[data-theme="office"] {
     --maze-floor: var(--theme-office-floor);
+    --maze-floor-tex: var(--theme-office-floor-tex);
     --maze-wall: var(--theme-office-wall);
     --maze-grout: var(--theme-office-grout);
     --maze-frame: var(--theme-office-frame);
@@ -1352,6 +1351,7 @@ button.deleteBtn {
 
   &[data-theme="suburbia"] {
     --maze-floor: var(--theme-suburbia-floor);
+    --maze-floor-tex: var(--theme-suburbia-floor-tex);
     --maze-wall: var(--theme-suburbia-wall);
     --maze-grout: var(--theme-suburbia-grout);
     --maze-frame: var(--theme-suburbia-frame);
@@ -1434,11 +1434,8 @@ button.deleteBtn {
 
     & .wall {
       pointer-events: auto;
+      cursor: pointer;
       z-index: 6;
-    }
-
-    & .wall[data-open="true"] {
-      pointer-events: none;
     }
 
     & .wall[data-link="true"]::before {
@@ -1539,7 +1536,11 @@ button.deleteBtn {
   appearance: none;
   border: 0;
   padding: 0;
-  background: var(--maze-floor);
+  background-color: var(--maze-floor);
+  background-image: var(--maze-floor-tex, none);
+  background-size: cover;
+  background-position: center;
+  image-rendering: pixelated;
   box-shadow:
     inset -1px 0 0 color-mix(in srgb, var(--ink) 8%, transparent),
     inset 0 -1px 0 color-mix(in srgb, var(--ink) 8%, transparent);
@@ -1620,109 +1621,83 @@ button.deleteBtn {
   }
 
   &[data-kind="start"] {
-    background: var(--maze-start);
-
-    &::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      width: 34%;
-      aspect-ratio: 1;
-      margin: auto;
-      border: 2px solid var(--maze-start-mark);
-      border-radius: var(--control-radius);
-    }
+    background-color: var(--maze-start);
+    background-image: var(--maze-start-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="goal"] {
-    background:
-      linear-gradient(
-        color-mix(in srgb, var(--maze-goal-floor) 42%, transparent),
-        color-mix(in srgb, var(--maze-goal-floor) 42%, transparent)
-      ),
-      var(--maze-void);
-    box-shadow: inset 0 0 0 3px var(--maze-goal);
+    background-color: var(--maze-goal-floor);
+    background-image: var(--maze-goal-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="pit"] {
-    background: var(--maze-pit);
-    box-shadow: inset 0 0 0 3px var(--maze-lip);
+    background-color: var(--maze-pit);
+    background-image: var(--maze-pit-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="hatch"] {
-    background:
-      linear-gradient(
-        color-mix(in srgb, var(--maze-goal-floor) 42%, transparent),
-        color-mix(in srgb, var(--maze-goal-floor) 42%, transparent)
-      ),
-      var(--maze-void);
-    box-shadow: inset 0 0 0 3px var(--maze-hatch);
+    background-color: var(--maze-goal-floor);
+    background-image: var(--maze-goal-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="boost"] {
-    background: var(--maze-boost);
-
-    & > .pickup {
-      opacity: 1;
-      color: var(--maze-boost-mark);
-
-      & :is(svg) {
-        stroke: var(--maze-boost-mark);
-        fill: none;
-      }
-    }
-  }
-
-  &[data-kind="warp"] {
-    --warp: var(--maze-warp-0);
-    background: var(--maze-warp);
-
-    &[data-pair="0"] { --warp: var(--maze-warp-0); }
-    &[data-pair="1"] { --warp: var(--maze-warp-1); }
-    &[data-pair="2"] { --warp: var(--maze-warp-2); }
-    &[data-pair="3"] { --warp: var(--maze-warp-3); }
-    &[data-pair="4"] { --warp: var(--maze-warp-4); }
-    &[data-pair="5"] { --warp: var(--maze-warp-5); }
+    background-color: var(--maze-boost);
+    overflow: hidden;
 
     &::before {
       content: "";
       position: absolute;
       inset: 0;
-      width: 40%;
-      aspect-ratio: 1;
-      margin: auto;
-      border: 2px solid var(--warp);
-      border-radius: var(--control-radius);
-      transform: rotate(45deg);
+      background-image: var(--maze-boost-tex, none);
+      background-size: cover;
+      background-position: center;
+      image-rendering: pixelated;
+      pointer-events: none;
     }
 
-    &::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      width: 14%;
-      aspect-ratio: 1;
-      margin: auto;
-      border-radius: var(--control-radius);
-      background: var(--warp);
-      transform: rotate(45deg);
-    }
+    &[data-dir="e"]::before { transform: rotate(90deg); }
+    &[data-dir="s"]::before { transform: rotate(180deg); }
+    &[data-dir="w"]::before { transform: rotate(270deg); }
+  }
 
-    &[data-open="true"]::before {
-      border-style: dashed;
-    }
+  &[data-kind="warp"] {
+    background-color: var(--maze-warp);
+    background-image: var(--maze-warp-0-tex, var(--maze-warp-tex, none));
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
 
-    &[data-open="true"]::after {
-      opacity: 0.35;
+    &[data-pair="0"] { background-image: var(--maze-warp-0-tex, none); }
+    &[data-pair="1"] { background-image: var(--maze-warp-1-tex, none); }
+    &[data-pair="2"] { background-image: var(--maze-warp-2-tex, none); }
+    &[data-pair="3"] { background-image: var(--maze-warp-3-tex, none); }
+    &[data-pair="4"] { background-image: var(--maze-warp-4-tex, none); }
+    &[data-pair="5"] { background-image: var(--maze-warp-5-tex, none); }
+
+    &[data-open="true"] {
+      opacity: 0.62;
+      filter: saturate(0.75);
     }
   }
 
   &[data-kind="ice"] {
-    background: repeating-linear-gradient(
-      -45deg,
-      var(--maze-ice) 0 4px,
-      var(--maze-ice-mark) 4px 6px
-    );
+    background-color: var(--maze-ice);
+    background-image: var(--maze-ice-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="crumble"] {
@@ -1734,31 +1709,76 @@ button.deleteBtn {
   }
 
   &[data-kind="block"] {
-    background:
-      linear-gradient(145deg, color-mix(in srgb, var(--maze-block, var(--maze-wall)) 78%, #fff) 0 38%, transparent 38%),
-      linear-gradient(325deg, color-mix(in srgb, var(--maze-block, var(--maze-wall)) 70%, #000) 0 34%, transparent 34%),
-      var(--maze-block, var(--maze-wall));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 22%, transparent);
+    background-color: var(--maze-block, var(--maze-wall));
+    background-image: var(--maze-block-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="heart"] {
-    background: color-mix(in srgb, var(--maze-heart) 22%, var(--maze-floor));
+    background-color: var(--maze-floor);
+    background-image:
+      linear-gradient(
+        color-mix(in srgb, var(--maze-heart) 22%, transparent),
+        color-mix(in srgb, var(--maze-heart) 22%, transparent)
+      ),
+      var(--maze-floor-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="coin"] {
-    background: color-mix(in srgb, var(--maze-coin) 24%, var(--maze-floor));
+    background-color: var(--maze-floor);
+    background-image:
+      linear-gradient(
+        color-mix(in srgb, var(--maze-coin) 24%, transparent),
+        color-mix(in srgb, var(--maze-coin) 24%, transparent)
+      ),
+      var(--maze-floor-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="star"] {
-    background: color-mix(in srgb, var(--maze-power) 24%, var(--maze-floor));
+    background-color: var(--maze-floor);
+    background-image:
+      linear-gradient(
+        color-mix(in srgb, var(--maze-power) 24%, transparent),
+        color-mix(in srgb, var(--maze-power) 24%, transparent)
+      ),
+      var(--maze-floor-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="wings"] {
-    background: color-mix(in srgb, var(--maze-hover) 24%, var(--maze-floor));
+    background-color: var(--maze-floor);
+    background-image:
+      linear-gradient(
+        color-mix(in srgb, var(--maze-hover) 24%, transparent),
+        color-mix(in srgb, var(--maze-hover) 24%, transparent)
+      ),
+      var(--maze-floor-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-kind="ghost"] {
-    background: color-mix(in srgb, var(--maze-ghost) 24%, var(--maze-floor));
+    background-color: var(--maze-floor);
+    background-image:
+      linear-gradient(
+        color-mix(in srgb, var(--maze-ghost) 24%, transparent),
+        color-mix(in srgb, var(--maze-ghost) 24%, transparent)
+      ),
+      var(--maze-floor-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
   }
 
   &[data-heart="true"] > .pickup,
@@ -1816,7 +1836,11 @@ button.deleteBtn {
 
   &[data-kind="switch"] {
     --switch: var(--maze-switch-0);
-    background: var(--maze-switch);
+    background-color: var(--maze-switch);
+    background-image: var(--maze-switch-tex, none);
+    background-size: cover;
+    background-position: center;
+    image-rendering: pixelated;
 
     &[data-pair="0"] { --switch: var(--maze-switch-0); }
     &[data-pair="1"] { --switch: var(--maze-switch-1); }
@@ -1834,6 +1858,7 @@ button.deleteBtn {
       margin: auto;
       border: 2px solid var(--switch);
       border-radius: var(--control-radius);
+      z-index: 1;
     }
 
     &::after {
@@ -1845,6 +1870,7 @@ button.deleteBtn {
       margin: auto;
       border-radius: var(--control-radius);
       background: var(--switch);
+      z-index: 1;
     }
 
     &[data-open="true"]::before {

@@ -24,6 +24,8 @@ export class VoidSky {
   // 2× base so skyPixels 0.5 can paint at true half-block fineness.
   private static readonly WIDTH = 320;
   private static readonly HEIGHT = 180;
+  /** Cool lightning wash mixed into the painted sky on home-tower strikes. */
+  private static readonly FLASH_RGB: [number, number, number] = [228, 238, 255];
 
   readonly texture: CanvasTexture;
   private readonly canvas: HTMLCanvasElement;
@@ -41,6 +43,8 @@ export class VoidSky {
   private moodDeep: [number, number, number] = [0, 0, 0];
   private readonly moodBlobRgb: [number, number, number][] = [];
   private moodReady = false;
+  /** 0 = calm sky, ~1 = full lightning bleach. */
+  private flash = 0;
 
   constructor() {
     this.canvas = document.createElement("canvas");
@@ -103,10 +107,19 @@ export class VoidSky {
     if (Math.abs(next - this.mood) < 0.002) return;
     this.ensureMoodTheme();
     this.mood = next;
-    const deepHex = this.mood > 0.001
-      ? mixHex(token(`--sky-${this.themeId}-deep`), token("--sky-beach-deep"), this.mood)
-      : token(`--sky-${this.themeId}-deep`);
-    document.documentElement.style.setProperty("--maze-void-deep", deepHex);
+    this.syncDeepCss();
+    this.paint(Number.isFinite(this.lastTime) ? this.lastTime : 0, true);
+  }
+
+  /**
+   * Brief cool wash over the void sky during home-tower lightning.
+   * Amount ~0–1.2 (matches tower emissive flash intensity).
+   */
+  setLightningFlash(amount: number): void {
+    const next = Math.max(0, Math.min(1.25, amount));
+    if (Math.abs(next - this.flash) < 0.008) return;
+    this.flash = next;
+    this.syncDeepCss();
     this.paint(Number.isFinite(this.lastTime) ? this.lastTime : 0, true);
   }
 
@@ -127,14 +140,17 @@ export class VoidSky {
     for (const [i, blob] of this.blobs.entries()) {
       blob.rgb = srgbBytes(token(`${prefix}-${i}`));
     }
-    if (this.mood < 0.001) {
-      document.documentElement.style.setProperty("--maze-void-deep", token(`${prefix}-deep`));
-    } else {
-      document.documentElement.style.setProperty(
-        "--maze-void-deep",
-        mixHex(token(`${prefix}-deep`), token("--sky-beach-deep"), this.mood),
-      );
+    this.syncDeepCss();
+  }
+
+  private syncDeepCss(): void {
+    let deepHex = this.mood > 0.001
+      ? mixHex(token(`--sky-${this.themeId}-deep`), token("--sky-beach-deep"), this.mood)
+      : token(`--sky-${this.themeId}-deep`);
+    if (this.flash > 0.001) {
+      deepHex = mixHex(deepHex, "#e4eeff", Math.min(1, this.flash * 0.9));
     }
+    document.documentElement.style.setProperty("--maze-void-deep", deepHex);
   }
 
   paint(time: number, force = false): void {
@@ -147,22 +163,32 @@ export class VoidSky {
     const rows = Math.ceil(height / block);
     const data = this.image.data;
     const mood = this.mood;
+    const flash = this.flash;
+    const flashRgb = VoidSky.FLASH_RGB;
     if (mood > 0.001) this.ensureMoodTheme();
-    const deep = mood > 0.001 ? lerpRgb(this.deep, this.moodDeep, mood) : this.deep;
+    const deepBase = mood > 0.001 ? lerpRgb(this.deep, this.moodDeep, mood) : this.deep;
+    const deep = flash > 0.001
+      ? lerpRgb(deepBase, flashRgb, Math.min(1, flash * 0.95))
+      : deepBase;
+    // Lift the deep fill so a strike washes the whole dome, not just blobs.
+    const deepWeight = 0.35 + Math.min(1, flash) * 0.55;
     const steps = this.steps;
     const invZoom = 1 / this.zoom;
     for (let row = 0; row < rows; row += 1) {
       for (let col = 0; col < cols; col += 1) {
         const u = 0.5 + ((col + 0.5) / cols - 0.5) * invZoom;
         const v = 0.5 + ((row + 0.5) / rows - 0.5) * invZoom;
-        let r = deep[0] * 0.35;
-        let g = deep[1] * 0.35;
-        let b = deep[2] * 0.35;
-        let mass = 0.35;
+        let r = deep[0] * deepWeight;
+        let g = deep[1] * deepWeight;
+        let b = deep[2] * deepWeight;
+        let mass = deepWeight;
         for (const [bi, blob] of this.blobs.entries()) {
-          const rgb = mood > 0.001
+          let rgb = mood > 0.001
             ? lerpRgb(blob.rgb, this.moodBlobRgb[bi] ?? blob.rgb, mood)
             : blob.rgb;
+          if (flash > 0.001) {
+            rgb = lerpRgb(rgb, flashRgb, Math.min(1, flash * 0.8));
+          }
           const bx = blob.x + Math.sin(time * blob.speed + blob.phase) * blob.amp;
           const by = blob.y + Math.cos(time * blob.speed * 0.85 + blob.phase * 1.3) * blob.amp;
           const radius = blob.r * (0.92 + Math.sin(time * blob.speed * 1.4 + blob.phase) * 0.08);

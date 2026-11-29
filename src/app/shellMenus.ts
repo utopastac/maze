@@ -1,6 +1,7 @@
 import type { Campaign } from "../core/campaign.ts";
 import type { AppRoute } from "../core/route.ts";
 import type { Tower } from "../core/tower.ts";
+import type { HomeViewMode } from "../render/homeEnterConstants.ts";
 import type { PlayHud, PlayHudHomeAction } from "../render/playHud.ts";
 import type { LevelEditor, EditorMode } from "../ui/editor.ts";
 import type { Home } from "../ui/home.ts";
@@ -52,7 +53,7 @@ export type ShellMenuHost = {
   restCamera: () => void;
   isHomeBackdrop: () => boolean;
   shouldLeaveHomeBackdrop: () => boolean;
-  setHomeView: (view: "menu" | "tower" | "free", snap?: boolean) => void;
+  setHomeView: (view: HomeViewMode, snap?: boolean) => void;
   enterHomeBackdrop: () => void;
   leaveHomeBackdrop: () => void;
   clearPlayReturn: () => void;
@@ -163,11 +164,9 @@ export class ShellMenus {
         this.host.setRoute({ kind: "play" });
         break;
       case "create":
-        this.closeHome();
         this.host.setRoute({ kind: "create" });
         break;
       case "saved":
-        this.closeHome();
         this.host.setRoute({ kind: "saved" });
         break;
       case "settings":

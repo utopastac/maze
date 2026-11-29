@@ -22,7 +22,9 @@ describe("createButton", () => {
     expect(button.className).toContain("glass-btn");
     expect(button.getAttribute("aria-label")).toBe("Close");
     expect(button.dataset.close).toBe("");
-    expect(button.querySelector(".btn-icon")).not.toBeNull();
+    const icon = button.querySelector(".btn-icon");
+    expect(icon).not.toBeNull();
+    expect(icon?.classList.contains("pixel-icon")).toBe(true);
   });
 
   it("builds an accent pill with label", () => {

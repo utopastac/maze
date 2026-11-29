@@ -157,6 +157,8 @@ export interface Piece {
   wall?: string;
   /** Allowed travel direction when this wall is a one-way gate. */
   oneWay?: Direction;
+  /** Boost lane direction — rotates the floor texture. */
+  dir?: Direction;
   cell?: string;
   tone?: number;
 }
@@ -365,6 +367,7 @@ export function layoutMaze(
         hx: CELL_FLOOR_HALF,
         hy: FLOOR_T / 2,
         hz: CELL_FLOOR_HALF,
+        dir: tile?.kind === "boost" ? tile.dir : undefined,
         cell: tile?.kind === "crumble" ? `${c},${r}` : undefined,
       });
       if (tile?.kind === "boost") boosts.push({ c, r, x: at.x, z: at.z, dir: tile.dir });

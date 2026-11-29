@@ -90,7 +90,7 @@ export const HINT_BRUSH: Record<EditorTool, string> = {
   ice: "Paint slick tiles.",
   crumble: "Paint floors that crumble when the ball touches them.",
   block: "Fill a cell with an impassable cube.",
-  switch: "Click a cell, then a wall. Stop on the plate to open that wall.",
+  switch: "Click a cell, then a wall or open edge. Stop on the plate to open that wall.",
   heart: "Place hearts that add a life when collected.",
   coin: "Place coins to collect while playing.",
   star: "Place a star that grows the ball and smashes walls for a while.",
