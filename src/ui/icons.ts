@@ -1,57 +1,31 @@
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowRightLeft,
-  ArrowUp,
-  Bookmark,
-  Box,
-  BrickWall,
-  Camera,
-  Castle,
-  ChevronDown,
-  ChevronUp,
-  Circle,
-  CircleArrowDown,
-  ClipboardCopy,
-  ClipboardPaste,
-  Coins,
-  Compass,
-  Download,
-  Eraser,
-  FastForward,
-  Feather,
-  Flag,
-  Gauge,
-  Ghost,
-  Heart,
-  Home,
-  Hourglass,
-  Images,
-  Keyboard,
-  LayoutGrid,
-  Link,
-  MapPin,
-  Minus,
-  MousePointer2,
-  NotebookPen,
-  Pause,
-  Pencil,
-  Plus,
-  RotateCcw,
-  RotateCw,
-  Save,
-  Shuffle,
-  SlidersHorizontal,
-  Smartphone,
-  Snowflake,
-  Star,
-  ToggleLeft,
-  Waypoints,
-  X,
-  createElement,
-  type IconNode,
-} from "lucide";
+import ArrowRightLeft from "lucide/dist/esm/icons/arrow-right-left.mjs";
+import Bookmark from "lucide/dist/esm/icons/bookmark.mjs";
+import Box from "lucide/dist/esm/icons/box.mjs";
+import BrickWall from "lucide/dist/esm/icons/brick-wall.mjs";
+import Camera from "lucide/dist/esm/icons/camera.mjs";
+import Castle from "lucide/dist/esm/icons/castle.mjs";
+import CircleArrowDown from "lucide/dist/esm/icons/circle-arrow-down.mjs";
+import Coins from "lucide/dist/esm/icons/coins.mjs";
+import Compass from "lucide/dist/esm/icons/compass.mjs";
+import FastForward from "lucide/dist/esm/icons/fast-forward.mjs";
+import Feather from "lucide/dist/esm/icons/feather.mjs";
+import Flag from "lucide/dist/esm/icons/flag.mjs";
+import Gauge from "lucide/dist/esm/icons/gauge.mjs";
+import Ghost from "lucide/dist/esm/icons/ghost.mjs";
+import Heart from "lucide/dist/esm/icons/heart.mjs";
+import Hourglass from "lucide/dist/esm/icons/hourglass.mjs";
+import House from "lucide/dist/esm/icons/house.mjs";
+import Link from "lucide/dist/esm/icons/link.mjs";
+import MapPin from "lucide/dist/esm/icons/map-pin.mjs";
+import NotebookPen from "lucide/dist/esm/icons/notebook-pen.mjs";
+import Pause from "lucide/dist/esm/icons/pause.mjs";
+import Save from "lucide/dist/esm/icons/save.mjs";
+import Shuffle from "lucide/dist/esm/icons/shuffle.mjs";
+import SlidersHorizontal from "lucide/dist/esm/icons/sliders-horizontal.mjs";
+import Smartphone from "lucide/dist/esm/icons/smartphone.mjs";
+import Snowflake from "lucide/dist/esm/icons/snowflake.mjs";
+import ToggleLeft from "lucide/dist/esm/icons/toggle-left.mjs";
+import Waypoints from "lucide/dist/esm/icons/waypoints.mjs";
 
 import arrowDownRaw from "./icons/pixel/arrow-down.svg?raw";
 import arrowUpRaw from "./icons/pixel/arrow-up.svg?raw";
@@ -190,34 +164,27 @@ const PIXEL: Partial<Record<IconName, PixelDef>> = {
   pit: { raw: circleRaw },
 };
 
-const NODES: Record<IconName, IconNode> = {
+type LucideIconNode = readonly (readonly [string, Record<string, string | number | undefined>])[];
+
+const NODES: Partial<Record<IconName, LucideIconNode>> = {
   level: Compass,
-  reset: RotateCcw,
   new: Shuffle,
   campaign: Castle,
-  home: Home,
+  home: House,
   pause: Pause,
-  levels: LayoutGrid,
   heart: Heart,
   coin: Coins,
-  star: Star,
   wings: Feather,
   ghost: Ghost,
   motion: Smartphone,
   settings: SlidersHorizontal,
   camera: Camera,
   gauge: Gauge,
-  edit: Pencil,
   author: NotebookPen,
-  wins: Images,
-  move: MousePointer2,
-  erase: Eraser,
   wall: BrickWall,
   gate: ArrowRightLeft,
-  pit: Circle,
   start: MapPin,
   goal: Flag,
-  floor: Eraser,
   boost: FastForward,
   warp: Waypoints,
   ice: Snowflake,
@@ -225,25 +192,28 @@ const NODES: Record<IconName, IconNode> = {
   block: Box,
   switch: ToggleLeft,
   hatch: CircleArrowDown,
-  north: ArrowUp,
-  east: ArrowRight,
-  south: ArrowDown,
-  west: ArrowLeft,
-  close: X,
-  minus: Minus,
-  plus: Plus,
   share: Link,
   save: Save,
   saved: Bookmark,
-  keyboard: Keyboard,
-  copy: ClipboardCopy,
-  paste: ClipboardPaste,
-  load: Download,
-  angleDown: ChevronDown,
-  angleUp: ChevronUp,
-  orbitLeft: RotateCcw,
-  orbitRight: RotateCw,
 };
+
+const SVG_CACHE = new Map<string, string>();
+
+function escapeAttr(value: string | number): string {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function serializeNode([tag, attrs]: readonly [string, Record<string, string | number | undefined>]): string {
+  let out = `<${tag}`;
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value !== undefined) out += ` ${key}="${escapeAttr(value)}"`;
+  }
+  return `${out}></${tag}>`;
+}
 
 function renderPixel(def: PixelDef, size: number): string {
   const inner = def.raw.replace(/^[\s\S]*?<svg[^>]*>/i, "").replace(/<\/svg>\s*$/i, "");
@@ -255,20 +225,23 @@ function renderPixel(def: PixelDef, size: number): string {
 }
 
 function renderLucide(name: IconName, size: number): string {
-  const el = createElement(NODES[name], {
-    width: size,
-    height: size,
-    "stroke-width": STROKE,
-    class: "btn-icon",
-    "aria-hidden": "true",
-  });
-  return el.outerHTML;
+  const nodes = NODES[name] ?? [];
+  const body = nodes.map(serializeNode).join("");
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" ` +
+    `fill="none" stroke="currentColor" stroke-width="${STROKE}" stroke-linecap="round" ` +
+    `stroke-linejoin="round" class="btn-icon" aria-hidden="true">${body}</svg>`
+  );
 }
 
 export function iconSvg(name: IconName, size = ICON_SIZE): string {
+  const key = `${name}:${size}`;
+  const cached = SVG_CACHE.get(key);
+  if (cached !== undefined) return cached;
   const pixel = PIXEL[name];
-  if (pixel) return renderPixel(pixel, size);
-  return renderLucide(name, size);
+  const svg = pixel ? renderPixel(pixel, size) : renderLucide(name, size);
+  SVG_CACHE.set(key, svg);
+  return svg;
 }
 
 export function hasPixelIcon(name: IconName): boolean {

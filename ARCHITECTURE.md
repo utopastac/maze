@@ -23,13 +23,13 @@ Agents working at the same time should pick **different lanes** (different file 
 
 | Lane | Primary files | Avoid also editing |
 |------|---------------|--------------------|
-| **A · Domain / rules** | `src/core/**` | `MazeWorld.ts`, `App.ts`, editor DOM |
-| **B · Play 3D board** | `MazeWorld.ts`, `boardEffects.ts`, `boardMaterials.ts`, `themeMaterials.ts`, `collectibleMeshes.ts` | `winGallery*.ts`, `hud/**`, `ui/kit/**` |
-| **C · Home / enter-play** | `homeTower.ts`, `homeEnterConstants.ts`, `enterPlayCamera.ts`, `enterPlayCurtains.ts`, `playCamera.ts` | play-board floor builders in `MazeWorld` |
+| **A · Domain / rules** | `src/core/**` (`simulationLoader.ts` wraps lazy Rapier init) | `MazeWorld.ts`, `App.ts`, editor DOM |
+| **B · Play 3D board** | `MazeWorld.ts`, `boardEffects.ts`, `boardMaterials.ts`, `boardPickups.ts`, `worldMaterials.ts`, `themeMaterials.ts`, `collectibleMeshes.ts` | `winGallery*.ts`, `hud/**`, `ui/kit/**` |
+| **C · Home / enter-play** | `homeBackdrop.ts`, `homeTower.ts`, `homeEnterConstants.ts`, `enterPlayCamera.ts`, `enterPlayCurtains.ts`, `playCamera.ts` | play-board floor builders in `MazeWorld` |
 | **D · Win / fail gallery** | `winGalleryKit.ts`, `winGalleryScenes.ts` | play HUD, editor |
 | **E · Play HUD (WebGL)** | `src/render/hud/**` (`homeMenu`, `startGate`, `playStats`, `fx`, …); `playHud.ts` is a re-export | DOM `ui/hud.ts` |
 | **F · DOM chrome / kit** | `src/ui/kit/**` (CSS: `buttons.css` / `shell.css` / `forms.css` separately) | `MazeWorld.ts`, `simulation.ts` |
-| **G · Level editor** | `editor.ts`, `editorTools.ts`, `editorBoardPaint.ts`, `editorBoardDom.ts`, `editorHistory.ts`, `editorDraftsPanel.ts`, `editorPhysicsPanel.ts`, `editor.module.css` | campaign session, play HUD |
+| **G · Level editor** | `editor.ts`, `lazyEditor.ts`, `editorTools.ts`, `editorBoardPaint.ts`, `editorBoardDom.ts`, `editorGridChrome.ts`, `editorTileMenu.ts`, `editorHistory.ts`, `editorDraftsPanel.ts`, `editorPhysicsPanel.ts`, `editor.module.css` | campaign session, play HUD |
 | **H · Campaign / routing** | `campaignSession.ts`, `appRouting.ts`, `shellMenus.ts`, `campaign*.ts`, `route.ts`, thin `App` wiring | editor board paint |
 | **I · Tests / CI** | `**/*.test.ts`, `e2e/**`, workflows | production logic unless fixing a test |
 

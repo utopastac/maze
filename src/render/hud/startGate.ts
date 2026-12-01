@@ -54,6 +54,7 @@ export class StartGate {
 
   /** Open with a briefing (restarts the intro) or close with `null`. */
   setGate(gate: PlayHudStartGate | null): void {
+    const wasOpen = this.isOpen;
     this.isOpen = gate !== null;
     if (gate) {
       this.title = gate.title;
@@ -61,11 +62,27 @@ export class StartGate {
       this.lives = gate.lives;
       this.coins = Math.max(0, Math.round(gate.coins));
       this.introT = 0;
+      this.ctx.dirty = true;
     } else {
       this.btnHit = null;
       this.introT = 1;
       this.resetIntroScales();
+      if (wasOpen) this.ctx.dirty = true;
     }
+  }
+
+  isAnimating(reduceMotion: boolean): boolean {
+    if (!this.isOpen) return false;
+    if (this.introT < 1) return true;
+    if (reduceMotion) return false;
+    if (this.btnRow.visible) return true;
+    for (const heart of this.heartIcons) {
+      if (heart.visible) return true;
+    }
+    for (const mesh of this.coinMeshes) {
+      if (mesh.visible && mesh.material === this.ctx.assets.coinMat) return true;
+    }
+    return false;
   }
 
   /** Intro pop-in plus idle spin/bob. */
@@ -76,8 +93,18 @@ export class StartGate {
         ? 1
         : Math.min(1, this.introT + dt / START_INTRO_SECS);
       this.applyIntro(this.introT);
+      this.ctx.dirty = true;
     }
-    if (reduceMotion) return;
+    if (reduceMotion) {
+      if (this.btnRow.visible && typeof this.btnRow.userData.baseY === "number") {
+        const baseY = this.btnRow.userData.baseY;
+        if (this.btnRow.position.y !== baseY) {
+          this.btnRow.position.y = baseY;
+          this.ctx.dirty = true;
+        }
+      }
+      return;
+    }
     const a = this.ctx.assets;
     for (const mesh of this.coinMeshes) {
       if (!mesh.visible || mesh.material !== a.coinMat) continue;

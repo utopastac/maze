@@ -38,6 +38,8 @@ const HOVER_GAP = 0.12;
 const GHOST_TIME = 8;
 /** How close the ball must be to a one-way's entry face before it opens. */
 const ONE_WAY_APPROACH = CELL * 0.55;
+const EMPTY_IDS: string[] = [];
+Object.freeze(EMPTY_IDS);
 
 type WarpExit = { key: string; x: number; z: number };
 
@@ -71,6 +73,10 @@ export interface Pose {
   /** Interior wall ids for one-way gates that are currently open. */
   oneWays: string[];
   smashed: string[];
+  gatesSet?: ReadonlySet<string>;
+  oneWaysSet?: ReadonlySet<string>;
+  smashedSet?: ReadonlySet<string>;
+  crumbleMap?: ReadonlyMap<string, CrumbleView>;
 }
 
 export type SimEvent = "none" | "fell" | "goal" | "descend" | "escape" | "fail";
@@ -125,6 +131,14 @@ export class Simulation {
   private readonly openGates = new Set<string>();
   private readonly openOneWays = new Set<string>();
   private readonly smashed = new Set<string>();
+  private gatesDirty = true;
+  private oneWaysDirty = true;
+  private smashedDirty = true;
+  private cachedGates: string[] = EMPTY_IDS;
+  private cachedOneWays: string[] = EMPTY_IDS;
+  private cachedSmashed: string[] = EMPTY_IDS;
+  private readonly crumbleViews: CrumbleView[] = [];
+  private readonly crumbleViewMap = new Map<string, CrumbleView>();
   private readonly hearts = new Set<string>();
   private readonly coins = new Set<string>();
   private readonly stars = new Set<string>();
@@ -284,6 +298,24 @@ export class Simulation {
     this.board.rotation(this.boardRot);
     this.ball.translation(this.ballPos);
     this.ball.rotation(this.ballRot);
+    if (this.gatesDirty) {
+      this.cachedGates = this.openGates.size === 0 ? EMPTY_IDS : [...this.openGates];
+      this.gatesDirty = false;
+    }
+    if (this.oneWaysDirty) {
+      this.cachedOneWays = this.openOneWays.size === 0 ? EMPTY_IDS : [...this.openOneWays];
+      this.oneWaysDirty = false;
+    }
+    if (this.smashedDirty) {
+      this.cachedSmashed = this.smashed.size === 0 ? EMPTY_IDS : [...this.smashed];
+      this.smashedDirty = false;
+    }
+    for (const view of this.crumbleViews) {
+      const gone = this.crumbleGone.has(view.cell);
+      const time = this.crumbleTime.get(view.cell) ?? 0;
+      view.gone = gone;
+      view.progress = gone ? 1 : Math.min(1, time / CRUMBLE_HOLD);
+    }
     return {
       board: { x: this.boardRot.x, y: this.boardRot.y, z: this.boardRot.z, w: this.boardRot.w },
       ballPosition: { x: this.ballPos.x, y: this.ballPos.y, z: this.ballPos.z },
@@ -293,54 +325,42 @@ export class Simulation {
       hoverPower: this.hoverLeft > 0 ? this.hoverLeft / HOVER_TIME : 0,
       ghostPower: this.ghostLeft > 0 ? this.ghostLeft / GHOST_TIME : 0,
       fallingThrough: this.fallingThrough || this.escaping,
-      crumbles: [...this.crumbles].map((cell) => {
-        const gone = this.crumbleGone.has(cell);
-        const time = this.crumbleTime.get(cell) ?? 0;
-        return {
-          cell,
-          progress: gone ? 1 : Math.min(1, time / CRUMBLE_HOLD),
-          gone,
-        };
-      }),
-      gates: [...this.openGates],
-      oneWays: [...this.openOneWays],
-      smashed: [...this.smashed],
+      crumbles: this.crumbleViews,
+      gates: this.cachedGates,
+      oneWays: this.cachedOneWays,
+      smashed: this.cachedSmashed,
+      gatesSet: this.openGates,
+      oneWaysSet: this.openOneWays,
+      smashedSet: this.smashed,
+      crumbleMap: this.crumbleViewMap,
     };
   }
 
-  takeHearts(): string[] {
-    if (this.pickedHearts.length === 0) return [];
-    const got = this.pickedHearts.slice();
-    this.pickedHearts.length = 0;
+  private takeIds(picked: string[]): string[] {
+    if (picked.length === 0) return EMPTY_IDS;
+    const got = picked.slice();
+    picked.length = 0;
     return got;
+  }
+
+  takeHearts(): string[] {
+    return this.takeIds(this.pickedHearts);
   }
 
   takeCoins(): string[] {
-    if (this.pickedCoins.length === 0) return [];
-    const got = this.pickedCoins.slice();
-    this.pickedCoins.length = 0;
-    return got;
+    return this.takeIds(this.pickedCoins);
   }
 
   takeStars(): string[] {
-    if (this.pickedStars.length === 0) return [];
-    const got = this.pickedStars.slice();
-    this.pickedStars.length = 0;
-    return got;
+    return this.takeIds(this.pickedStars);
   }
 
   takeWings(): string[] {
-    if (this.pickedWings.length === 0) return [];
-    const got = this.pickedWings.slice();
-    this.pickedWings.length = 0;
-    return got;
+    return this.takeIds(this.pickedWings);
   }
 
   takeGhosts(): string[] {
-    if (this.pickedGhosts.length === 0) return [];
-    const got = this.pickedGhosts.slice();
-    this.pickedGhosts.length = 0;
-    return got;
+    return this.takeIds(this.pickedGhosts);
   }
 
   hold(): void {
@@ -404,9 +424,18 @@ export class Simulation {
       this.useLayout(next);
       this.crumbleTime.clear();
       this.crumbleGone.clear();
-      this.openGates.clear();
-      this.openOneWays.clear();
-      this.smashed.clear();
+      if (this.openGates.size > 0) {
+        this.openGates.clear();
+        this.gatesDirty = true;
+      }
+      if (this.openOneWays.size > 0) {
+        this.openOneWays.clear();
+        this.oneWaysDirty = true;
+      }
+      if (this.smashed.size > 0) {
+        this.smashed.clear();
+        this.smashedDirty = true;
+      }
       this.endStar();
       this.endHover();
       this.endGhost(true);
@@ -534,6 +563,13 @@ export class Simulation {
     }
     for (const ice of layout.ices) this.ice.add(`${ice.c},${ice.r}`);
     for (const crumble of layout.crumbles) this.crumbles.add(`${crumble.c},${crumble.r}`);
+    this.crumbleViews.length = 0;
+    this.crumbleViewMap.clear();
+    for (const cell of this.crumbles) {
+      const view: CrumbleView = { cell, progress: 0, gone: false };
+      this.crumbleViews.push(view);
+      this.crumbleViewMap.set(cell, view);
+    }
     for (const plate of layout.switches) {
       if (plate.gate) this.switches.set(`${plate.c},${plate.r}`, plate.gate);
     }
@@ -754,6 +790,7 @@ export class Simulation {
     if (!gate || this.openGates.has(gate) || this.smashed.has(gate)) return;
     if (this.tangentSpeed() > SWITCH_SPEED) return;
     this.openGates.add(gate);
+    this.gatesDirty = true;
     for (const surface of this.surfaces) {
       if (surface.floor === this.active && (surface.gate === gate || surface.wall === gate)) {
         surface.collider.setSensor(true);
@@ -787,14 +824,24 @@ export class Simulation {
 
   private tickOneWays(): void {
     if (this.layout.oneWays.length === 0) {
-      this.openOneWays.clear();
+      if (this.openOneWays.size > 0) {
+        this.openOneWays.clear();
+        this.oneWaysDirty = true;
+      }
       return;
     }
-    this.openOneWays.clear();
     for (const surface of this.surfaces) {
       if (!surface.oneWay || surface.floor !== this.active) continue;
       this.syncWall(surface);
-      if (surface.wall && this.oneWayEntry(surface)) this.openOneWays.add(surface.wall);
+      if (!surface.wall) continue;
+      if (this.oneWayEntry(surface)) {
+        if (!this.openOneWays.has(surface.wall)) {
+          this.openOneWays.add(surface.wall);
+          this.oneWaysDirty = true;
+        }
+      } else if (this.openOneWays.delete(surface.wall)) {
+        this.oneWaysDirty = true;
+      }
     }
   }
 
@@ -980,7 +1027,8 @@ export class Simulation {
   private smashWall(id: string): void {
     if (this.smashed.has(id)) return;
     this.smashed.add(id);
-    this.openGates.delete(id);
+    this.smashedDirty = true;
+    if (this.openGates.delete(id)) this.gatesDirty = true;
     for (const surface of this.surfaces) {
       if (surface.floor !== this.active) continue;
       if (surface.wall === id || surface.gate === id) surface.collider.setSensor(true);
@@ -998,9 +1046,18 @@ export class Simulation {
       this.crumbleTime.clear();
       this.crumbleGone.clear();
     }
-    this.openGates.clear();
-    this.openOneWays.clear();
-    this.smashed.clear();
+    if (this.openGates.size > 0) {
+      this.openGates.clear();
+      this.gatesDirty = true;
+    }
+    if (this.openOneWays.size > 0) {
+      this.openOneWays.clear();
+      this.oneWaysDirty = true;
+    }
+    if (this.smashed.size > 0) {
+      this.smashed.clear();
+      this.smashedDirty = true;
+    }
     this.syncWalls();
     this.onIce = false;
     this.ball.setLinearDamping(this.damping);

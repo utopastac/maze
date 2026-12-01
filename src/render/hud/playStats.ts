@@ -68,8 +68,9 @@ export class PlayStats {
     const coinsChanged = this.coinsGot !== stats.coinsGot || this.coinsMax !== stats.coinsMax;
     const titleChanged = this.titleText !== stats.titleText;
     const floorChanged = this.floorText !== stats.floorText;
-    const timeChanged = this.seconds !== stats.seconds;
+    const nextTimerText = stats.seconds === null ? "" : formatTime(stats.seconds);
     const timerVisibilityChanged = (this.seconds === null) !== (stats.seconds === null);
+    const timerTextChanged = nextTimerText !== this.timerText;
     let lost: { from: number; to: number } | null = null;
     if (
       ctx.shown
@@ -88,12 +89,24 @@ export class PlayStats {
     this.coinsMax = stats.coinsMax;
     this.titleText = stats.titleText;
     this.floorText = stats.floorText;
-    if (stats.pulseLives) this.pulseHeart = PULSE_SECS;
-    if (stats.pulseCoins && stats.coinsMax > 0) this.pulseCoin = PULSE_SECS;
+    let pulsed = false;
+    if (stats.pulseLives) {
+      this.pulseHeart = PULSE_SECS;
+      pulsed = true;
+    }
+    if (stats.pulseCoins && stats.coinsMax > 0) {
+      this.pulseCoin = PULSE_SECS;
+      pulsed = true;
+    }
     if (livesChanged || coinsChanged || titleChanged || floorChanged || timerVisibilityChanged) {
       ctx.layoutDirty = true;
+      ctx.dirty = true;
     }
-    if (timeChanged) this.syncTimer();
+    if (timerVisibilityChanged || timerTextChanged) {
+      this.syncTimer();
+      ctx.dirty = true;
+    }
+    if (pulsed) ctx.dirty = true;
     return lost;
   }
 
@@ -105,11 +118,28 @@ export class PlayStats {
     this.coinCountPlate?.setSoft(soft);
   }
 
+  isAnimating(reduceMotion: boolean, spin: boolean): boolean {
+    if (!this.root.visible) return false;
+    if (
+      (this.pulseHeart > 0 && this.heartsRow.visible)
+      || (this.pulseCoin > 0 && this.coinsRow.visible)
+    ) {
+      return true;
+    }
+    if (!reduceMotion && spin && (this.hasVisibleHeart() || this.hasSpinningCoin())) {
+      return true;
+    }
+    return false;
+  }
+
   /** Per-frame pulses and icon spin. `spin` is off while the start gate owns the spin. */
   tick(dt: number, reduceMotion: boolean, spin: boolean): void {
+    const hadPulse =
+      (this.pulseHeart > 0 && this.heartsRow.visible)
+      || (this.pulseCoin > 0 && this.coinsRow.visible);
     this.pulseHeart = Math.max(0, this.pulseHeart - dt);
     this.pulseCoin = Math.max(0, this.pulseCoin - dt);
-    if (!reduceMotion && spin) {
+    if (!reduceMotion && spin && this.root.visible) {
       for (const mesh of this.coinMeshes) {
         if (!mesh.visible || mesh.material !== this.ctx.assets.coinMat) continue;
         mesh.rotation.y += dt * 3.6;
@@ -121,6 +151,24 @@ export class PlayStats {
     }
     this.heartsRow.scale.setScalar(pulseScale(this.pulseHeart));
     this.coinsRow.scale.setScalar(pulseScale(this.pulseCoin));
+    if (hadPulse && this.root.visible) this.ctx.dirty = true;
+  }
+
+  private hasVisibleHeart(): boolean {
+    if (!this.heartsRow.visible) return false;
+    for (const heart of this.heartIcons) {
+      if (heart.visible) return true;
+    }
+    return false;
+  }
+
+  private hasSpinningCoin(): boolean {
+    if (!this.coinsRow.visible) return false;
+    const coinMat = this.ctx.assets.coinMat;
+    for (const mesh of this.coinMeshes) {
+      if (mesh.visible && mesh.material === coinMat) return true;
+    }
+    return false;
   }
 
   /** Rebuild all plates and re-lay the rows. */

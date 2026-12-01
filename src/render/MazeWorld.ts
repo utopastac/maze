@@ -6,7 +6,6 @@ import {
   CircleGeometry,
   CylinderGeometry,
   DirectionalLight,
-  DoubleSide,
   Group,
   HemisphereLight,
   LinearFilter,
@@ -28,8 +27,6 @@ import {
   TorusGeometry,
   Vector2,
   Vector3,
-  type Material,
-  type Texture,
   type WebGLRenderer,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -52,38 +49,20 @@ import {
 import type { Pose } from "../core/simulation.ts";
 import { DEFAULT_FLOOR_THEME, type FloorThemeId } from "../core/theme.ts";
 import {
-  makeCoinGeo,
-  makeCoinMaterial,
-  makeHeartGeo,
-  makeHeartIcon,
-  makeHeartMaterials,
-} from "./collectibleMeshes.ts";
-import {
   EnterPlayController,
   type EnterPlayKind,
 } from "./enterPlayCamera.ts";
 import {
   ENTER_PLAY_SKY_ZOOM_DOOR,
-  HOME_ARRIVE_SECS,
   HOME_BACKDROP_SPAN,
-  HOME_ISLAND_SPAN_MULT,
   HOME_TOWER_H,
   type HomeViewMode,
 } from "./homeEnterConstants.ts";
-import {
-  addBarrenRocks,
-  addHomeShacks,
-  addOminousTower,
-  type HomeTowerContext,
-} from "./homeTower.ts";
-import { addFreePlayIsland } from "./homeFreeIsland.ts";
-import { addCreateIsland, addSavedIsland } from "./homePathIslands.ts";
-import { addHomeOcean, setHomeOceanMood, tickHomeOcean } from "./homeOcean.ts";
-import { addHomeSkyLogo, tickHomeSkyLogo } from "./homeSkyLogo.ts";
 import { BoardEffects } from "./boardEffects.ts";
+import { BoardPickups } from "./boardPickups.ts";
+import { HomeBackdropController } from "./homeBackdrop.ts";
 import { WinGalleryScenes } from "./winGalleryScenes.ts";
-import { makeThemeSurfaces, type ThemeSurfaces } from "./themeMaterials.ts";
-import { easeOutCubic } from "./easing.ts";
+import type { ThemeSurfaces } from "./themeMaterials.ts";
 import {
   MEADOW_CAM_SECS,
   PlayCameraGlance,
@@ -97,56 +76,47 @@ import {
   shownPlayAngle,
   shownPlayOrbit,
 } from "./playCamera.ts";
-import { MEADOW_SPAN_MULT, type PickupBit } from "./mazeWorldTypes.ts";
+import { MEADOW_SPAN_MULT } from "./mazeWorldTypes.ts";
+import { VoidSky } from "./voidSky.ts";
 import {
-  VoidSky,
-} from "./voidSky.ts";
-import {
-  starGeometry,
-  wingGeometry,
-  ghostGeometry,
   arrowGeometry,
   ramp,
   paintedSteps,
   paintedNormal,
-  organicProps,
   setOrganicProps,
   paintRamp,
-  makeCrumbleMat,
   makeCrumbleWell,
-  makeSpecialTileMat,
-  makeSwitchTileMat,
   makeVoidStarMat,
   crumbleChunks,
   toon,
-  glow,
   facet,
-  makeGateTopTexture,
-  gateSignMaterial,
   token,
 } from "./boardMaterials.ts";
 import {
-  type WinSceneKind,
   WIN_SCENES,
   TOWER_WIN_SCENE,
   GALLERY_SCENES,
-  makeFloorMats,
-  makeFailFloorMat,
-  type TreeMats,
-  type AnimalMats,
 } from "./winGalleryKit.ts";
+import {
+  EXIT_GATE_ALPHA,
+  EXIT_GATE_H,
+  EXIT_GATE_R,
+  SWITCH_CUBE,
+  WARP_GATE_H,
+  WARP_GATE_R,
+  collectWorldToonTextures,
+  createWorldMaterials,
+  type WorldMaterials,
+} from "./worldMaterials.ts";
 
 const SHELL_ALPHA = 0.18;
-/** Match HUD heart/coin proportions at maze-cell scale. */
-const PICKUP_ICON_SCALE = 0.55;
-const WARP_GATE_R = 0.3;
-const WARP_GATE_H = 0.58;
-const WARP_GATE_ALPHA = 0.38;
-const SWITCH_CUBE = 0.48;
-const SWITCH_CUBE_ALPHA = 0.45;
-const EXIT_GATE_R = 0.34;
-const EXIT_GATE_H = 0.58;
-const EXIT_GATE_ALPHA = 0.4;
+
+type PoseWithSets = Pose & {
+  gatesSet?: ReadonlySet<string>;
+  oneWaysSet?: ReadonlySet<string>;
+  smashedSet?: ReadonlySet<string>;
+  crumbleMap?: ReadonlyMap<string, Pose["crumbles"][number]>;
+};
 
 export type { EnterPlayKind };
 
@@ -168,29 +138,9 @@ export class MazeWorld {
   private bandGeoSmooth: BufferGeometry | null = null;
   private ballNormal = false;
   private readonly key: DirectionalLight;
-  private readonly materials: Record<PieceKind, MeshToonMaterial>;
-  private readonly themeSurfaces: Map<FloorThemeId, ThemeSurfaces>;
-  private readonly goalRingMat: MeshToonMaterial;
-  private readonly startRingMat: MeshToonMaterial;
-  private readonly goalLightColor: string;
-  private readonly groundMats: Record<string, MeshToonMaterial>;
-  private readonly floorMats: Record<WinSceneKind, MeshToonMaterial>;
-  private readonly streamMat: MeshToonMaterial;
-  private readonly streamDeepMat: MeshToonMaterial;
-  private readonly oceanMat: MeshToonMaterial;
-  private readonly oceanDeepMat: MeshToonMaterial;
-  private readonly cactusMat: MeshToonMaterial;
-  private readonly cactusLitMat: MeshToonMaterial;
-  private readonly palmMat: MeshToonMaterial;
-  private readonly palmLitMat: MeshToonMaterial;
-  private readonly treeMats: TreeMats;
-  private readonly flowerMats: MeshToonMaterial[];
-  private readonly animalMats: AnimalMats;
-  private readonly warpMats: MeshToonMaterial[];
-  private readonly warpGateMats: MeshToonMaterial[];
-  private readonly exitGateMat: MeshToonMaterial;
-  private readonly switchCubeMats: MeshToonMaterial[];
-  private readonly switchFloorMats: MeshToonMaterial[];
+  private readonly mats: WorldMaterials;
+  private readonly pickups: BoardPickups;
+  private readonly home: HomeBackdropController;
   private readonly gateMeshes: Mesh[] = [];
   private readonly oneWayMeshes: Mesh[] = [];
   private readonly smashWalls: Mesh[] = [];
@@ -200,29 +150,10 @@ export class MazeWorld {
   private readonly crumbleMeshes: Mesh[] = [];
   private readonly switchSpins: Mesh[] = [];
   private readonly arrowGeometry: BufferGeometry;
-  private readonly heartGeometry: BufferGeometry;
-  private readonly coinGeometry: BufferGeometry;
-  private readonly starGeometry: BufferGeometry;
-  private readonly wingGeometry: BufferGeometry;
-  private readonly ghostGeometry: BufferGeometry;
   private readonly switchCubeGeometry: BufferGeometry;
   private readonly warpGateGeometry: BufferGeometry;
   private readonly exitGateGeometry: BufferGeometry;
-  private readonly heartBodyMat: MeshStandardMaterial;
-  private readonly heartShadeMat: MeshStandardMaterial;
-  private readonly coinMat: MeshStandardMaterial;
-  private readonly starMat: MeshToonMaterial;
-  private readonly wingMat: MeshToonMaterial;
-  private readonly ghostMat: MeshToonMaterial;
-  private readonly gateMarkMat: MeshToonMaterial;
   private readonly gateSignGeometry: PlaneGeometry;
-  private readonly gateAllowMat: MeshBasicMaterial;
-  private readonly gateDenyMat: MeshBasicMaterial;
-  private readonly gateOkWallMat: MeshToonMaterial;
-  private readonly gateNoWallMat: MeshToonMaterial;
-  private readonly gateEdgeWallMat: MeshToonMaterial;
-  private readonly gateTopTextures: Record<NonNullable<Piece["oneWay"]>, CanvasTexture>;
-  private readonly starFlashColors: string[];
   private readonly ballBaseColor: string;
   private readonly bandBaseColor: string;
   private starFlashing = false;
@@ -230,11 +161,6 @@ export class MazeWorld {
   private readonly ballAuraMat: MeshBasicMaterial;
   private readonly hoverAuraColor: string;
   private readonly ghostAuraColor: string;
-  private readonly hearts: PickupBit[] = [];
-  private readonly coins: PickupBit[] = [];
-  private readonly stars: PickupBit[] = [];
-  private readonly wings: PickupBit[] = [];
-  private readonly ghosts: PickupBit[] = [];
   private readonly warpSpins: Group[] = [];
   private readonly floorGroups: (Group | null)[] = [];
   private readonly frames: (Mesh | null)[] = [];
@@ -242,38 +168,11 @@ export class MazeWorld {
   private readonly goalGates: Mesh[] = [];
   private readonly goalLights: PointLight[] = [];
   private exitBreached = false;
-  private readonly discoMats: MeshToonMaterial[];
   private escaped = false;
   private failed = false;
-  private homeBackdrop = false;
-  private homeOrbit = 0;
-  private homeView: HomeViewMode = "menu";
-  private homeViewBlend = 1;
-  /** 0..1 fly-in from a distant title shot (1 = settled). */
-  private homeArriveT = 1;
-  private readonly homeViewFromEye = new Vector3();
-  private readonly homeViewFromLook = new Vector3();
-  private readonly homeViewEye = new Vector3();
-  private readonly homeViewLook = new Vector3();
-  /** Free-play islet center (meadow-local XZ) for camera framing. */
-  private readonly homeFreeIslandAt = new Vector3();
-  private homeTowerFloorMat: MeshToonMaterial | null = null;
-  private homeTowerWallMat: MeshToonMaterial | null = null;
-  private homeDoorRoot: Group | null = null;
-  /** Free-play hatch on the tree islet — enter zooms down into this. */
-  private homeFreeDoorRoot: Group | null = null;
-  /** Arched Mazespire wordmark floating in the home storm sky. */
-  private homeSkyLogo: Group | null = null;
-  /** Horizon ocean around the home island. */
-  private homeOcean: Group | null = null;
   private readonly enterCtl: EnterPlayController;
-  private lightningCooldown = 1.2;
-  private lightningFlash = 0;
-  private lightningLight: PointLight | null = null;
-  private lightningBolt: Group | null = null;
   private readonly hemiLight: HemisphereLight;
   private readonly ambientLight: AmbientLight;
-  private failFloorMat: MeshToonMaterial;
   private tower: TowerLayout | null = null;
   private settings: PlaySettings | null = null;
   private aspect = 1;
@@ -311,286 +210,26 @@ export class MazeWorld {
       scene: this.scene,
       voidSky: this.voidSky,
       computePlayCamera: (eye, look) => this.computePlayCamera(eye, look),
-      doorRoot: (kind) => (kind === "free" ? this.homeFreeDoorRoot : this.homeDoorRoot),
+      doorRoot: (kind) => this.home.doorRoot(kind),
       meadowY: () => this.gallery.meadow?.position.y ?? -MEADOW_DROP,
-      homeOrbit: () => this.homeOrbit,
+      homeOrbit: () => this.home.orbit,
       setHomeTropicalMood: (t) => {
         this.voidSky.setTropicalMood(t);
-        if (this.homeOcean) setHomeOceanMood(this.homeOcean, t);
+        this.home.setOceanMood(t);
       },
     });
     this.scene.background = this.voidSky.texture;
     this.scene.add(this.board);
     this.voidStarMat = makeVoidStarMat(this.voidResolution, this.voidCamDir);
 
-    this.materials = {
-      floor: toon(token("--maze-floor")),
-      boost: makeSpecialTileMat("boost", "--maze-boost", 0.16),
-      warp: makeSpecialTileMat("warp", "--maze-warp", 0.14),
-      ice: makeSpecialTileMat("ice", "--maze-ice-mark", 0.1),
-      crumble: makeCrumbleMat(),
-      block: toon(token("--maze-block")),
-      switch: makeSwitchTileMat(0),
-      start: toon(token("--maze-start")),
-      goal: makeSpecialTileMat("goal", "--maze-goal", 0.55),
-      wall: toon(token("--maze-wall")),
-      grout: toon(token("--maze-grout")),
-      frame: toon(token("--maze-frame")),
-      pit: toon(token("--maze-pit")),
-      void: toon(token("--maze-pit")),
-      lip: toon(token("--maze-lip"), token("--maze-lip"), 0.9),
-      hatch: toon(token("--maze-hatch"), token("--maze-hatch"), 0.85),
-      exit: toon(token("--maze-goal"), token("--maze-goal"), 0.9),
-      roof: toon(token("--maze-roof")),
-    };
-    this.materials.pit.side = DoubleSide;
-    this.materials.goal.transparent = true;
-    this.materials.goal.opacity = 0.38;
-    this.materials.goal.depthWrite = false;
-    this.materials.goal.toneMapped = false;
-    this.materials.goal.side = DoubleSide;
-    this.materials.lip.toneMapped = false;
-    this.materials.hatch.toneMapped = false;
-    this.materials.exit.toneMapped = false;
-    this.themeSurfaces = makeThemeSurfaces(ramp);
-
-    this.goalLightColor = token("--maze-goal");
-    this.goalRingMat = glow(this.goalLightColor);
-    this.goalRingMat.emissiveIntensity = 0.85;
-    this.groundMats = {
-      grass: toon(token("--maze-grass")),
-      grassDark: toon(token("--maze-grass-dark")),
-      sand: toon(token("--maze-sand")),
-      sandDark: toon(token("--maze-sand-dark")),
-      snow: toon(token("--maze-snow")),
-      snowShade: toon(token("--maze-snow-shade")),
-      dune: toon(token("--maze-dune")),
-      duneDark: toon(token("--maze-dune-dark")),
-      lavender: toon(token("--maze-lavender")),
-      lavenderDark: toon(token("--maze-lavender-dark")),
-      seabed: toon(token("--maze-seabed")),
-      seabedDark: toon(token("--maze-seabed-dark")),
-      seabedLit: toon(token("--maze-seabed-lit")),
-      seabedSand: toon(token("--maze-seabed-sand")),
-      pavement: toon(token("--maze-pavement")),
-      pavementDark: toon(token("--maze-pavement-dark")),
-      cobble: toon(token("--maze-cobble")),
-      cobbleDark: toon(token("--maze-cobble-dark")),
-      coral: toon(token("--maze-coral")),
-      coralLit: toon(token("--maze-coral-lit")),
-      anemone: toon(token("--maze-anemone")),
-      seaweed: toon(token("--maze-seaweed")),
-      building: toon(token("--maze-building")),
-      buildingLit: toon(token("--maze-building-lit")),
-      buildingBrick: toon(token("--maze-building-brick")),
-      buildingBrickOld: toon(token("--maze-building-brick-old")),
-      buildingGlass: toon(token("--maze-building-glass")),
-      awning: toon(token("--maze-awning")),
-      lamp: glow(token("--maze-lamp")),
-      window: glow(token("--maze-window")),
-      roof: toon(token("--maze-roof")),
-      plaster: toon(token("--maze-plaster")),
-      wreck: toon(token("--maze-wreck")),
-      wreckDark: toon(token("--maze-wreck-dark")),
-      fire: glow(token("--maze-fire")),
-      fireCore: glow(token("--maze-fire-core")),
-      ember: toon(token("--maze-ember")),
-      moonDust: toon(token("--maze-moon-dust")),
-      moonDustDark: toon(token("--maze-moon-dust-dark")),
-      moonRock: toon(token("--maze-moon-rock")),
-      venusGround: toon(token("--maze-venus-ground")),
-      venusGroundDark: toon(token("--maze-venus-ground-dark")),
-      venusRock: toon(token("--maze-venus-rock")),
-      sulfur: toon(token("--maze-sulfur")),
-      sulfurGlow: glow(token("--maze-sulfur-glow")),
-      moss: toon(token("--maze-moss")),
-      mossLit: toon(token("--maze-moss-lit")),
-      mushroom: toon(token("--maze-mushroom")),
-      mushroomCap: toon(token("--maze-mushroom-cap")),
-      mushroomSpot: toon(token("--maze-mushroom-spot")),
-      canopy: toon(token("--maze-canopy")),
-      canopyLit: toon(token("--maze-canopy-lit")),
-      canopyBright: toon(token("--maze-canopy-bright")),
-      vine: toon(token("--maze-vine")),
-      bromeliad: toon(token("--maze-bromeliad")),
-      orchid: toon(token("--maze-orchid")),
-      spaceDark: toon(token("--maze-space-dark")),
-      discoFloor: toon(token("--maze-disco-floor")),
-      discoFloorDark: toon(token("--maze-disco-floor-dark")),
-      winNeon: toon(token("--maze-win-neon"), token("--maze-win-neon"), 0.35),
-      failNeon: toon(token("--maze-fail-neon"), token("--maze-fail-neon"), 0.28),
-      failGround: toon(token("--maze-fail-ground")),
-      failGroundDark: toon(token("--maze-fail-ground-dark")),
-      failCrack: toon(token("--maze-fail-crack")),
-    };
-    this.failFloorMat = makeFailFloorMat();
-    this.discoMats = Array.from({ length: 8 }, (_, index) => glow(token(`--maze-disco-${index}`)));
-    for (const mat of this.discoMats) mat.emissiveIntensity = 0.95;
-    this.groundMats.window.emissiveIntensity = 0.7;
-    this.groundMats.lamp.emissiveIntensity = 0.85;
-    this.groundMats.fire.emissiveIntensity = 0.95;
-    this.groundMats.fireCore.emissiveIntensity = 1.1;
-    this.groundMats.sulfurGlow.emissiveIntensity = 0.85;
-    this.streamMat = toon(token("--maze-stream"), token("--maze-stream"), 0.2);
-    this.streamDeepMat = toon(token("--maze-stream-deep"), token("--maze-stream"), 0.12);
-    this.oceanMat = toon(token("--maze-ocean"), token("--maze-ocean"), 0.18);
-    this.oceanDeepMat = toon(token("--maze-ocean-deep"), token("--maze-stream"), 0.1);
-    this.cactusMat = toon(token("--maze-cactus"));
-    this.cactusLitMat = toon(token("--maze-cactus-lit"));
-    this.palmMat = toon(token("--maze-palm"));
-    this.palmLitMat = toon(token("--maze-palm-lit"));
-    this.treeMats = {
-      trunk: toon(token("--maze-trunk")),
-      trunkPale: toon(token("--maze-trunk-pale")),
-      leaf: toon(token("--maze-leaf")),
-      leafLit: toon(token("--maze-leaf-lit")),
-      pine: toon(token("--maze-pine")),
-      pineLit: toon(token("--maze-pine-lit")),
-      autumn: toon(token("--maze-autumn")),
-      autumnLit: toon(token("--maze-autumn-lit")),
-    };
-    this.flowerMats = [
-      glow(token("--maze-flower-0")),
-      glow(token("--maze-flower-1")),
-      glow(token("--maze-flower-2")),
-      glow(token("--maze-flower-3")),
-    ];
-    for (const mat of this.flowerMats) mat.emissiveIntensity = 0.45;
-    this.animalMats = {
-      cow: toon(token("--maze-cow")),
-      cowSpot: toon(token("--maze-cow-spot")),
-      sheep: toon(token("--maze-sheep")),
-      sheepFace: toon(token("--maze-sheep-face")),
-      dog: toon(token("--maze-dog")),
-      dogEar: toon(token("--maze-dog-ear")),
-      horse: toon(token("--maze-horse")),
-      horseMane: toon(token("--maze-horse-mane")),
-      crab: toon(token("--maze-crab")),
-      seagull: toon(token("--maze-seagull")),
-      seagullWing: toon(token("--maze-seagull-wing")),
-      turtle: toon(token("--maze-turtle")),
-      turtleShell: toon(token("--maze-turtle-shell")),
-      seal: toon(token("--maze-seal")),
-      penguin: toon(token("--maze-penguin")),
-      penguinBelly: toon(token("--maze-penguin-belly")),
-      bear: toon(token("--maze-bear")),
-      fox: toon(token("--maze-fox")),
-      foxTip: toon(token("--maze-fox-tip")),
-      hare: toon(token("--maze-hare")),
-      camel: toon(token("--maze-camel")),
-      giraffe: toon(token("--maze-giraffe")),
-      giraffeSpot: toon(token("--maze-giraffe-spot")),
-      elephant: toon(token("--maze-elephant")),
-      elephantEar: toon(token("--maze-elephant-ear")),
-      elephantTusk: toon(token("--maze-elephant-tusk")),
-      lizard: toon(token("--maze-lizard")),
-      snake: toon(token("--maze-snake")),
-      scorpion: toon(token("--maze-scorpion")),
-      chicken: toon(token("--maze-chicken")),
-      chickenComb: toon(token("--maze-chicken-comb")),
-      pig: toon(token("--maze-pig")),
-      goat: toon(token("--maze-goat")),
-      rabbit: toon(token("--maze-rabbit")),
-      deer: toon(token("--maze-deer")),
-      owl: toon(token("--maze-owl")),
-      raccoon: toon(token("--maze-raccoon")),
-      fish: toon(token("--maze-fish")),
-      fishFin: toon(token("--maze-fish-fin")),
-      octopus: toon(token("--maze-octopus")),
-      seahorse: toon(token("--maze-seahorse")),
-      ray: toon(token("--maze-ray")),
-      shark: toon(token("--maze-shark")),
-      sharkBelly: toon(token("--maze-shark-belly")),
-      whale: toon(token("--maze-whale")),
-      whaleBelly: toon(token("--maze-whale-belly")),
-      jelly: toon(token("--maze-jelly"), token("--maze-jelly-glow"), 0.35),
-      jellyGlow: glow(token("--maze-jelly-glow")),
-      pigeon: toon(token("--maze-pigeon")),
-      cat: toon(token("--maze-cat")),
-      rat: toon(token("--maze-rat")),
-      parrot: toon(token("--maze-parrot")),
-      parrotWing: toon(token("--maze-parrot-wing")),
-      parrotTail: toon(token("--maze-parrot-tail")),
-      frog: toon(token("--maze-frog")),
-      frogBelly: toon(token("--maze-frog-belly")),
-      toucan: toon(token("--maze-toucan")),
-      toucanBeak: toon(token("--maze-toucan-beak")),
-      toucanChest: toon(token("--maze-toucan-chest")),
-      monkey: toon(token("--maze-monkey")),
-      monkeyFace: toon(token("--maze-monkey-face")),
-    };
-    this.animalMats.jellyGlow.emissiveIntensity = 0.7;
-    this.floorMats = makeFloorMats();
-    this.startRingMat = glow(token("--maze-start-mark"));
-    this.startRingMat.emissiveIntensity = 0.28;
-    this.warpMats = Array.from({ length: WARP_COLOR_COUNT }, (_, index) => glow(token(`--maze-warp-${index}`)));
-    this.warpGateMats = Array.from({ length: WARP_COLOR_COUNT }, (_, index) => {
-      const mat = glow(token(`--maze-warp-${index}`));
-      mat.transparent = true;
-      mat.opacity = WARP_GATE_ALPHA;
-      mat.depthWrite = false;
-      return mat;
-    });
-    this.exitGateMat = glow(token("--maze-goal"));
-    this.exitGateMat.transparent = true;
-    this.exitGateMat.opacity = EXIT_GATE_ALPHA;
-    this.exitGateMat.depthWrite = false;
-    this.switchCubeMats = Array.from({ length: SWITCH_COLOR_COUNT }, (_, index) => {
-      const mat = glow(token(`--maze-switch-${index}`));
-      mat.transparent = true;
-      mat.opacity = SWITCH_CUBE_ALPHA;
-      mat.depthWrite = false;
-      return mat;
-    });
-    this.switchFloorMats = Array.from({ length: SWITCH_COLOR_COUNT }, (_, index) =>
-      makeSwitchTileMat(index as 0 | 1 | 2 | 3 | 4 | 5),
-    );
+    this.mats = createWorldMaterials();
     this.arrowGeometry = arrowGeometry();
-    this.heartGeometry = makeHeartGeo();
-    this.coinGeometry = makeCoinGeo();
-    this.starGeometry = starGeometry();
-    this.wingGeometry = wingGeometry();
-    this.ghostGeometry = ghostGeometry();
     this.switchCubeGeometry = facet(new BoxGeometry(SWITCH_CUBE, SWITCH_CUBE, SWITCH_CUBE));
     this.warpGateGeometry = facet(new CylinderGeometry(WARP_GATE_R, WARP_GATE_R, WARP_GATE_H, 8, 1, true));
     this.exitGateGeometry = facet(
       new CylinderGeometry(EXIT_GATE_R, EXIT_GATE_R, EXIT_GATE_H, 8, 1, true),
     );
-    const heartMats = makeHeartMaterials(token("--maze-heart"));
-    heartMats.outline.dispose();
-    this.heartBodyMat = heartMats.body;
-    this.heartShadeMat = heartMats.shade;
-    this.coinMat = makeCoinMaterial(token("--maze-coin"), token("--maze-coin-shine"));
-    this.starMat = glow(token("--maze-power"));
-    this.starMat.emissiveIntensity = 0.95;
-    this.wingMat = glow(token("--maze-hover"));
-    this.wingMat.emissiveIntensity = 0.85;
-    this.ghostMat = glow(token("--maze-ghost"));
-    this.ghostMat.emissiveIntensity = 0.8;
-    this.gateMarkMat = glow(token("--maze-gate"));
-    this.gateMarkMat.emissiveIntensity = 0.7;
     this.gateSignGeometry = new PlaneGeometry(1, 1);
-    this.gateAllowMat = gateSignMaterial(token("--maze-gate-ok"), "ok");
-    this.gateDenyMat = gateSignMaterial(token("--maze-gate-no"), "no");
-    this.gateOkWallMat = toon(token("--maze-gate-ok"), token("--maze-gate-ok"), 0.35);
-    this.gateNoWallMat = toon(token("--maze-gate-no"), token("--maze-gate-no"), 0.35);
-    this.gateEdgeWallMat = toon(token("--maze-gate"), token("--maze-gate"), 0.2);
-    this.gateTopTextures = {
-      e: makeGateTopTexture("e"),
-      w: makeGateTopTexture("w"),
-      n: makeGateTopTexture("n"),
-      s: makeGateTopTexture("s"),
-    };
-    this.starFlashColors = [
-      token("--sky-rainbow-0"),
-      token("--sky-rainbow-1"),
-      token("--sky-rainbow-2"),
-      token("--sky-rainbow-3"),
-      token("--sky-rainbow-4"),
-      token("--sky-rainbow-5"),
-      token("--sky-rainbow-6"),
-      "#ffffff",
-    ];
     this.ballBaseColor = token("--maze-ball");
     this.bandBaseColor = token("--maze-mark");
     this.hoverAuraColor = token("--maze-hover");
@@ -648,9 +287,13 @@ export class MazeWorld {
     this.fx = new BoardEffects({
       scene: this.scene,
       ball: this.ball,
-      materials: this.materials,
+      materials: this.mats.materials,
       tower: () => this.tower,
       meadow: () => this.gallery.meadow,
+    });
+    this.pickups = new BoardPickups({
+      fx: this.fx,
+      starFlashColors: this.mats.starFlashColors,
     });
     this.gallery = new WinGalleryScenes(
       {
@@ -669,24 +312,35 @@ export class MazeWorld {
         },
       },
       {
-        groundMats: this.groundMats,
-        floorMats: this.floorMats,
-        failFloorMat: this.failFloorMat,
-        streamMat: this.streamMat,
-        streamDeepMat: this.streamDeepMat,
-        oceanMat: this.oceanMat,
-        oceanDeepMat: this.oceanDeepMat,
-        cactusMat: this.cactusMat,
-        cactusLitMat: this.cactusLitMat,
-        palmMat: this.palmMat,
-        palmLitMat: this.palmLitMat,
-        treeMats: this.treeMats,
-        flowerMats: this.flowerMats,
-        animalMats: this.animalMats,
-        discoMats: this.discoMats,
-        frameMat: this.materials.frame,
+        groundMats: this.mats.groundMats,
+        floorMats: this.mats.floorMats,
+        failFloorMat: this.mats.failFloorMat,
+        streamMat: this.mats.streamMat,
+        streamDeepMat: this.mats.streamDeepMat,
+        oceanMat: this.mats.oceanMat,
+        oceanDeepMat: this.mats.oceanDeepMat,
+        cactusMat: this.mats.cactusMat,
+        cactusLitMat: this.mats.cactusLitMat,
+        palmMat: this.mats.palmMat,
+        palmLitMat: this.mats.palmLitMat,
+        treeMats: this.mats.treeMats,
+        flowerMats: this.mats.flowerMats,
+        animalMats: this.mats.animalMats,
+        discoMats: this.mats.discoMats,
+        frameMat: this.mats.materials.frame,
       },
     );
+    this.home = new HomeBackdropController({
+      board: this.board,
+      camera: this.camera,
+      hemiLight: this.hemiLight,
+      ambientLight: this.ambientLight,
+      keyLight: this.key,
+      voidSky: this.voidSky,
+      fx: this.fx,
+      gallery: this.gallery,
+      mats: this.mats,
+    });
   }
 
   setTower(layout: TowerLayout, opts?: { fromEnterPlay?: boolean }): void {
@@ -698,9 +352,9 @@ export class MazeWorld {
     this.failed = false;
     this.fx.clearDebris();
     this.fx.clearSparks();
-    this.homeBackdrop = false;
-    this.clearLightning();
-    this.restoreHomeLighting();
+    this.home.active = false;
+    this.home.clearLightning();
+    this.home.restoreLighting();
     this.meadowCamLive = false;
     this.meadowCamT = 0;
     this.meadowCamSecs = MEADOW_CAM_SECS;
@@ -722,7 +376,7 @@ export class MazeWorld {
       this.frames[index] = this.addPieces(group, floor.pieces, floor.theme);
       this.addMarkers(group, floor);
       this.addTileMarks(group, floor);
-      this.addPickups(group, floor);
+      this.pickups.addFloorPickups(group, floor);
       this.board.add(group);
       this.floorGroups.push(group);
     });
@@ -805,12 +459,12 @@ export class MazeWorld {
   }
 
   enterWinGallery(): void {
-    this.homeBackdrop = false;
-    this.homeView = "menu";
-    this.homeViewBlend = 1;
-    this.homeArriveT = 1;
-    this.clearLightning();
-    this.restoreHomeLighting();
+    this.home.active = false;
+    this.home.view = "menu";
+    this.home.viewBlend = 1;
+    this.home.arriveT = 1;
+    this.home.clearLightning();
+    this.home.restoreLighting();
     this.camera.far = 140;
     this.camera.fov = this.settings?.values.field ?? 40;
     this.camera.updateProjectionMatrix();
@@ -848,7 +502,7 @@ export class MazeWorld {
     this.fx.clearSparks();
     this.clearMeadow();
     this.clearGenerated();
-    this.clearLightning();
+    this.home.clearLightning();
     this.floorGroups.length = 0;
     this.frames.length = 0;
     this.exitBreached = false;
@@ -859,12 +513,12 @@ export class MazeWorld {
     this.followSnap = true;
     this.escaped = true;
     this.failed = false;
-    this.homeBackdrop = true;
-    this.homeView = "menu";
-    this.homeViewBlend = 1;
-    this.homeArriveT = this.reduceMotion ? 1 : 0;
-    this.homeOrbit = 0.55; // start on a corner so the pyramid taper reads clearly
-    this.lightningCooldown = 0.6 + Math.random() * 1.4;
+    this.home.active = true;
+    this.home.view = "menu";
+    this.home.viewBlend = 1;
+    this.home.arriveT = this.reduceMotion ? 1 : 0;
+    this.home.orbit = 0.55; // start on a corner so the pyramid taper reads clearly
+    this.home.lightningCooldown = 0.6 + Math.random() * 1.4;
     this.ball.visible = false;
     this.board.position.set(0, 0, 0);
     this.board.quaternion.identity();
@@ -875,10 +529,10 @@ export class MazeWorld {
       story: STORY,
     };
     this.story = STORY;
-    this.buildHomeScene();
+    this.home.buildScene(this.tower, () => this.clearMeadow());
     this.scene.background = this.voidSky.texture;
     this.syncVoidSky(this.lastTime);
-    this.applyHomeLighting();
+    this.home.applyLighting();
     this.key.shadow.camera.far = 80;
     // Far enough for the arrive pull (HOME_ARRIVE_FAR × menu distance + lift).
     this.camera.far = 480;
@@ -892,18 +546,18 @@ export class MazeWorld {
   }
 
   leaveHomeBackdrop(): void {
-    if (!this.homeBackdrop && !this.enterCtl.state) return;
+    if (!this.home.active && !this.enterCtl.state) return;
     this.clearEnterPlay(false);
-    this.homeBackdrop = false;
-    this.homeView = "menu";
-    this.homeViewBlend = 1;
-    this.homeArriveT = 1;
+    this.home.active = false;
+    this.home.view = "menu";
+    this.home.viewBlend = 1;
+    this.home.arriveT = 1;
     this.escaped = false;
     this.failed = false;
     this.meadowCamLive = false;
     this.meadowCamT = 0;
-    this.clearLightning();
-    this.restoreHomeLighting();
+    this.home.clearLightning();
+    this.home.restoreLighting();
     this.key.shadow.camera.far = 40;
     this.camera.far = 140;
     this.camera.fov = this.settings?.values.field ?? 40;
@@ -921,17 +575,17 @@ export class MazeWorld {
 
   /** Crane between title / tower summit / path-islet shots. */
   setHomeView(mode: HomeViewMode, snap = false): void {
-    if (!this.homeBackdrop) return;
-    if (this.homeView === mode && this.homeViewBlend >= 1) return;
-    this.homeViewFromEye.copy(this.camera.position);
-    this.homeViewFromLook.copy(this.meadowCamLook);
-    this.homeView = mode;
-    this.homeViewBlend = snap || this.reduceMotion ? 1 : 0;
+    if (!this.home.active) return;
+    if (this.home.view === mode && this.home.viewBlend >= 1) return;
+    this.home.viewFromEye.copy(this.camera.position);
+    this.home.viewFromLook.copy(this.meadowCamLook);
+    this.home.view = mode;
+    this.home.viewBlend = snap || this.reduceMotion ? 1 : 0;
     this.placeCamera();
   }
 
   homeViewMode(): HomeViewMode {
-    return this.homeView;
+    return this.home.view;
   }
 
   /**
@@ -939,7 +593,7 @@ export class MazeWorld {
    * Returns false when there is no home backdrop (caller should mount immediately).
    */
   beginEnterPlay(kind: EnterPlayKind): boolean {
-    if (!this.homeBackdrop || this.reduceMotion) {
+    if (!this.home.active || this.reduceMotion) {
       this.clearEnterPlay(false);
       return false;
     }
@@ -979,16 +633,13 @@ export class MazeWorld {
     const ep = this.enterCtl.state;
     if (!ep) return true;
     const done = this.enterCtl.advance(dt);
-    if (this.homeBackdrop && !ep.playSky) {
-      this.tickLightning(dt);
+    if (this.home.active && !ep.playSky) {
+      this.home.tickLightning(dt, this.reduceMotion);
       this.fx.tickRain(dt);
       this.syncVoidSky(time);
     } else {
-      if (this.homeBackdrop && ep.playSky) {
-        this.lightningFlash = 0;
-        if (this.lightningLight) this.lightningLight.intensity = 0;
-        if (this.lightningBolt) this.lightningBolt.visible = false;
-        this.setTowerLightningFlash(0);
+      if (this.home.active && ep.playSky) {
+        this.home.suppressLightning();
       }
       this.syncVoidSky(time);
     }
@@ -1000,35 +651,16 @@ export class MazeWorld {
 
   /** Tick rain, lightning, and orbit camera while the title backdrop is up. */
   updateHome(time: number): void {
-    if (!this.homeBackdrop) return;
+    if (!this.home.active) return;
     const dt = Math.min(0.05, Math.max(0, time - this.lastTime));
     this.lastTime = time;
-    if (!this.reduceMotion) {
-      this.homeOrbit += dt * (this.homeView === "tower" ? 0.045 : 0.085);
-      if (this.homeViewBlend < 1) {
-        this.homeViewBlend = Math.min(1, this.homeViewBlend + dt / 2.75);
-      }
-      if (this.homeArriveT < 1) {
-        this.homeArriveT = Math.min(1, this.homeArriveT + dt / HOME_ARRIVE_SECS);
-      }
-    } else {
-      this.homeViewBlend = 1;
-      this.homeArriveT = 1;
-    }
-    this.tickLightning(dt);
-    this.fx.tickRain(dt);
-    if (this.homeSkyLogo) {
-      tickHomeSkyLogo(this.homeSkyLogo, this.camera, time, this.reduceMotion);
-    }
-    if (this.homeOcean) {
-      tickHomeOcean(this.homeOcean, time, this.reduceMotion);
-    }
+    this.home.tickScene(time, dt, this.reduceMotion);
     this.syncVoidSky(time);
     this.placeCamera();
   }
 
   isHomeBackdrop(): boolean {
-    return this.homeBackdrop;
+    return this.home.active;
   }
 
   private finishEnterPlay(): void {
@@ -1047,7 +679,7 @@ export class MazeWorld {
     this.enterCtl.release();
     this.meadowCamLive = false;
     this.meadowCamT = 0;
-    this.restoreHomeLighting();
+    this.home.restoreLighting();
     this.placeCamera();
   }
 
@@ -1070,9 +702,9 @@ export class MazeWorld {
     if (!ep || ep.crossed) return;
     ep.crossed = true;
     ep.playSky = true;
-    this.homeBackdrop = false;
-    this.clearLightning();
-    this.restoreHomeLighting();
+    this.home.active = false;
+    this.home.clearLightning();
+    this.home.restoreLighting();
     this.key.shadow.camera.far = 80;
     this.camera.far = 220;
     this.board.position.set(0, 0, 0);
@@ -1122,7 +754,7 @@ export class MazeWorld {
     this.frames[index] = this.addPieces(group, layout.pieces, layout.theme);
     this.addMarkers(group, layout);
     this.addTileMarks(group, layout);
-    this.addPickups(group, layout);
+    this.pickups.addFloorPickups(group, layout);
     this.board.add(group);
     this.floorGroups.push(group);
     tower.floors.push(layout);
@@ -1138,23 +770,23 @@ export class MazeWorld {
   }
 
   collectHeart(cell: string): void {
-    this.collectPickup(this.hearts, cell);
+    this.pickups.collect("heart", cell, this.floorGroups[this.currentFloor()], this.reduceMotion);
   }
 
   collectCoin(cell: string): void {
-    this.collectPickup(this.coins, cell);
+    this.pickups.collect("coin", cell, this.floorGroups[this.currentFloor()], this.reduceMotion);
   }
 
   collectStar(cell: string): void {
-    this.collectPickup(this.stars, cell);
+    this.pickups.collect("star", cell, this.floorGroups[this.currentFloor()], this.reduceMotion);
   }
 
   collectWings(cell: string): void {
-    this.collectPickup(this.wings, cell);
+    this.pickups.collect("wings", cell, this.floorGroups[this.currentFloor()], this.reduceMotion);
   }
 
   collectGhosts(cell: string): void {
-    this.collectPickup(this.ghosts, cell);
+    this.pickups.collect("ghost", cell, this.floorGroups[this.currentFloor()], this.reduceMotion);
   }
 
   /** Respawn stars/wings/ghosts on the active floor after a ball reset / retry. */
@@ -1165,8 +797,7 @@ export class MazeWorld {
     const group = this.floorGroups[index];
     const layout = tower.floors[index];
     if (!group || !layout) return;
-    this.clearPowerUpsOn(group);
-    this.addPowerUps(group, layout);
+    this.pickups.restorePowerUps(group, layout);
   }
 
   resize(width: number, height: number): void {
@@ -1197,7 +828,7 @@ export class MazeWorld {
     this.applyBallLook(normal);
     setOrganicProps(normal);
     this.syncVoidSky(this.lastTime);
-    if (lookChanged && this.homeBackdrop) this.buildHomeScene();
+    if (lookChanged && this.home.active) this.home.buildScene(this.tower, () => this.clearMeadow());
     else if (lookChanged && this.escaped && !this.failed) this.gallery.applyWinScene(this.gallery.sceneIndex);
     else if (lookChanged && this.failed) this.gallery.buildFailScene();
     if (!lookChanged && Math.abs(steps - paintedSteps) < 0.001) return;
@@ -1234,7 +865,7 @@ export class MazeWorld {
   private setTextureFiltering(normal: boolean): void {
     const mag = normal ? LinearFilter : NearestFilter;
     const min = normal ? LinearMipmapLinearFilter : NearestFilter;
-    for (const tex of this.pictureTextures()) {
+    for (const tex of collectWorldToonTextures(this.mats)) {
       const nextMin = tex.generateMipmaps ? min : mag;
       if (tex.magFilter === mag && tex.minFilter === nextMin) continue;
       tex.magFilter = mag;
@@ -1246,33 +877,10 @@ export class MazeWorld {
     ramp.needsUpdate = true;
   }
 
-  private pictureTextures(): Texture[] {
-    const out: Texture[] = [];
-    const take = (mat: Material | Material[] | undefined): void => {
-      if (!mat) return;
-      const list = Array.isArray(mat) ? mat : [mat];
-      for (const item of list) {
-        if (!(item instanceof MeshToonMaterial)) continue;
-        if (item.map) out.push(item.map);
-      }
-    };
-    for (const mat of Object.values(this.materials)) take(mat);
-    for (const mat of Object.values(this.groundMats)) take(mat);
-    for (const mat of Object.values(this.floorMats)) take(mat);
-    take(this.failFloorMat);
-    for (const surfaces of this.themeSurfaces.values()) {
-      take(surfaces.floor);
-      take(surfaces.wall);
-      take(surfaces.start);
-    }
-    take(this.materials.crumble);
-    return out;
-  }
-
   private syncVoidSky(time: number): void {
     const chunk = this.settings?.values.skyPixels ?? 4;
     const steps = this.settings?.values.skyShade ?? 6;
-    const themeId = (this.homeBackdrop && !this.enterCtl.state?.playSky)
+    const themeId = (this.home.active && !this.enterCtl.state?.playSky)
       ? "sad"
       : this.escaped
         ? this.gallery.skyThemeId()
@@ -1303,7 +911,7 @@ export class MazeWorld {
   }
 
   nudgeCamera(dAngle: number, dOrbit: number): void {
-    if (this.escaped || this.homeBackdrop) {
+    if (this.escaped || this.home.active) {
       this.playGlance.nudgeMeadow(dAngle, dOrbit);
       return;
     }
@@ -1341,42 +949,32 @@ export class MazeWorld {
     this.syncTiles(pose, time);
     this.syncGhostWalls(pose, time);
     if (pose.fallingThrough) this.shatterExit();
-    this.tickPickups(this.hearts, time, dt, 1.7, 2.4);
-    this.tickPickups(this.coins, time, dt, 3.6, 2.8);
-    this.tickPickups(this.stars, time, dt, 2.8, 3.2);
-    this.tickPickups(this.wings, time, dt, 2.2, 2.6);
-    this.tickPickups(this.ghosts, time, dt, 2.4, 2.4);
+    this.pickups.tick(time, dt, this.reduceMotion);
     this.syncVoidSky(time);
     if (this.reduceMotion) return;
     if (this.goalRings.length || this.goalGates.length) {
       const wave = Math.sin(time * 2.2);
       const pulse = 0.75 + wave * 0.25;
       const scale = 1 + wave * 0.03;
-      this.goalRingMat.emissiveIntensity = pulse;
-      this.exitGateMat.emissiveIntensity = pulse;
-      this.exitGateMat.opacity = EXIT_GATE_ALPHA * (0.85 + wave * 0.15);
+      this.mats.goalRingMat.emissiveIntensity = pulse;
+      this.mats.exitGateMat.emissiveIntensity = pulse;
+      this.mats.exitGateMat.opacity = EXIT_GATE_ALPHA * (0.85 + wave * 0.15);
       for (const ring of this.goalRings) ring.scale.setScalar(scale);
       for (const gate of this.goalGates) gate.rotation.y = time * 0.65;
       for (const light of this.goalLights) light.intensity = 2.8 + wave * 0.8;
     }
     if (this.escaped) {
       this.gallery.tick(time, this.failed);
-      if (this.homeBackdrop || this.failed) this.fx.tickRain(dt);
+      if (this.home.active || this.failed) this.fx.tickRain(dt);
       else this.fx.tickFireworks(dt);
-      if (this.homeBackdrop) {
-        this.tickLightning(dt);
-        if (this.homeSkyLogo) {
-          tickHomeSkyLogo(this.homeSkyLogo, this.camera, time, this.reduceMotion);
-        }
-        if (this.homeOcean) {
-          tickHomeOcean(this.homeOcean, time, this.reduceMotion);
-        }
+      if (this.home.active) {
+        this.home.tickBackdropEffects(time, dt, this.reduceMotion);
       }
     }
-    for (const [index, mat] of this.warpMats.entries()) {
+    for (const [index, mat] of this.mats.warpMats.entries()) {
       const pulse = 0.55 + Math.sin(time * 2.2 + index * 0.7) * 0.25;
       mat.emissiveIntensity = pulse;
-      const gate = this.warpGateMats[index];
+      const gate = this.mats.warpGateMats[index];
       if (gate) gate.emissiveIntensity = pulse;
     }
     for (const spin of this.warpSpins) spin.rotation.y = time * 0.65;
@@ -1538,10 +1136,10 @@ export class MazeWorld {
     count: number,
     size: number,
   ): void {
-    this.fx.spawnShards(from, boardQuat, blast, count, size, this.exitGateMat, 0.7);
+    this.fx.spawnShards(from, boardQuat, blast, count, size, this.mats.exitGateMat, 0.7);
   }
 
-  private syncSwitchCubes(open: Set<string>): void {
+  private syncSwitchCubes(open: ReadonlySet<string>): void {
     let needBurst = false;
     for (const cube of this.switchSpins) {
       const gate = cube.userData.gate as string;
@@ -1552,7 +1150,7 @@ export class MazeWorld {
       }
     }
     if (needBurst) this.board.updateWorldMatrix(true, true);
-    const blast = this.ball.position.clone();
+    const blast = this.ball.position;
     const boardQuat = this.board.quaternion;
     for (let i = this.switchSpins.length - 1; i >= 0; i -= 1) {
       const cube = this.switchSpins[i];
@@ -1567,7 +1165,7 @@ export class MazeWorld {
         cube.visible = false;
         if (!this.reduceMotion) {
           const tone = (cube.userData.tone as number | undefined) ?? 0;
-          const source = this.switchCubeMats[tone % SWITCH_COLOR_COUNT] ?? this.switchCubeMats[0]!;
+          const source = this.mats.switchCubeMats[tone % SWITCH_COLOR_COUNT] ?? this.mats.switchCubeMats[0]!;
           this.fx.spawnShards(cube, boardQuat, blast, 18, 0.14, source, 0.85);
         }
         continue;
@@ -1603,304 +1201,8 @@ export class MazeWorld {
     group.userData.pieces = pieces.filter((piece) => piece.kind !== "roof");
   }
 
-  private addPickups(parent: Group, layout: MazeLayout): void {
-    for (const heart of layout.hearts) {
-      const icon = makeHeartIcon(
-        this.heartGeometry,
-        // Same red as the body so spinning sides/back stay uniform (HUD keeps the dark rim).
-        this.heartBodyMat,
-        this.heartBodyMat,
-        this.heartShadeMat,
-      );
-      icon.scale.setScalar(PICKUP_ICON_SCALE);
-      icon.position.set(heart.x, 0.38, heart.z);
-      icon.renderOrder = 2;
-      for (const child of icon.children) {
-        if (!(child instanceof Mesh)) continue;
-        child.castShadow = true;
-        child.renderOrder = 2;
-      }
-      const body = icon.children[1];
-      parent.add(icon);
-      this.hearts.push({
-        root: icon,
-        visual: body instanceof Mesh ? body : icon.children[0] as Mesh,
-        cell: `${heart.c},${heart.r}`,
-        group: parent,
-        taken: false,
-        age: 0,
-        baseY: 0.38,
-        kind: "heart",
-      });
-    }
-    for (const coin of layout.coins) {
-      const root = new Group();
-      root.position.set(coin.x, 0.42, coin.z);
-      root.scale.setScalar(PICKUP_ICON_SCALE);
-      const visual = new Mesh(this.coinGeometry, this.coinMat);
-      // makeCoinGeo already faces ±Z (disc in XY); parent spins around world Y.
-      visual.castShadow = true;
-      visual.renderOrder = 2;
-      root.add(visual);
-      parent.add(root);
-      this.coins.push({
-        root,
-        visual,
-        cell: `${coin.c},${coin.r}`,
-        group: parent,
-        taken: false,
-        age: 0,
-        baseY: 0.42,
-        kind: "coin",
-      });
-    }
-    this.addPowerUps(parent, layout);
-  }
-
-  private addPowerUps(parent: Group, layout: MazeLayout): void {
-    for (const star of layout.stars) {
-      const mesh = new Mesh(this.starGeometry, this.starMat);
-      mesh.position.set(star.x, 0.4, star.z);
-      mesh.castShadow = true;
-      mesh.renderOrder = 2;
-      parent.add(mesh);
-      this.stars.push({
-        root: mesh,
-        visual: mesh,
-        cell: `${star.c},${star.r}`,
-        group: parent,
-        taken: false,
-        age: 0,
-        baseY: 0.4,
-        kind: "star",
-      });
-    }
-    for (const wing of layout.wings) {
-      const root = new Group();
-      root.position.set(wing.x, 0.4, wing.z);
-      const left = new Mesh(this.wingGeometry, this.wingMat);
-      const right = new Mesh(this.wingGeometry, this.wingMat);
-      left.scale.x = -1;
-      left.position.x = -0.02;
-      right.position.x = 0.02;
-      left.rotation.y = 0.45;
-      right.rotation.y = -0.45;
-      left.castShadow = true;
-      right.castShadow = true;
-      left.renderOrder = 2;
-      right.renderOrder = 2;
-      root.add(left, right);
-      parent.add(root);
-      this.wings.push({
-        root,
-        visual: right,
-        cell: `${wing.c},${wing.r}`,
-        group: parent,
-        taken: false,
-        age: 0,
-        baseY: 0.4,
-        kind: "wings",
-      });
-    }
-    for (const ghost of layout.ghosts) {
-      const mesh = new Mesh(this.ghostGeometry, this.ghostMat);
-      mesh.position.set(ghost.x, 0.4, ghost.z);
-      // Tip toward the camera so the eye cutouts read from the usual overhead angle.
-      mesh.rotation.x = -0.42;
-      mesh.castShadow = true;
-      mesh.renderOrder = 2;
-      parent.add(mesh);
-      this.ghosts.push({
-        root: mesh,
-        visual: mesh,
-        cell: `${ghost.c},${ghost.r}`,
-        group: parent,
-        taken: false,
-        age: 0,
-        baseY: 0.4,
-        kind: "ghost",
-      });
-    }
-  }
-
-  private clearPowerUpsOn(group: Group): void {
-    for (const list of [this.stars, this.wings, this.ghosts]) {
-      for (let i = list.length - 1; i >= 0; i -= 1) {
-        const bit = list[i];
-        if (!bit || bit.group !== group) continue;
-        this.dropPickup(bit);
-        list.splice(i, 1);
-      }
-    }
-  }
-
-  private collectPickup(list: PickupBit[], cell: string): void {
-    const group = this.floorGroups[this.currentFloor()];
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const bit = list[i];
-      if (!bit || bit.taken || bit.cell !== cell || bit.group !== group) continue;
-      if (this.reduceMotion) {
-        this.dropPickup(bit);
-        list.splice(i, 1);
-        continue;
-      }
-      bit.taken = true;
-      bit.age = 0;
-      if (bit.kind === "coin") this.fx.spawnPickupSparks(bit, this.fx.coinSparkColors);
-      else if (bit.kind === "star") this.fx.spawnPickupSparks(bit, this.fx.starSparkColors);
-      else if (bit.kind === "wings") this.fx.spawnPickupSparks(bit, this.fx.wingSparkColors);
-      else if (bit.kind === "ghost") this.fx.spawnPickupSparks(bit, this.fx.ghostSparkColors);
-      if (bit.kind === "heart" || bit.kind === "wings") {
-        for (const child of bit.root.children) {
-          if (!(child instanceof Mesh)) continue;
-          const source = child.material;
-          if (
-            !(source instanceof MeshToonMaterial
-              || source instanceof MeshStandardMaterial
-              || source instanceof MeshBasicMaterial)
-          ) {
-            continue;
-          }
-          const mat = source.clone();
-          mat.transparent = true;
-          child.material = mat;
-          child.userData.owned = true;
-          child.userData.baseOpacity = source.opacity;
-        }
-        continue;
-      }
-      const source = bit.visual.material;
-      if (source instanceof MeshToonMaterial || source instanceof MeshStandardMaterial) {
-        const mat = source.clone();
-        mat.transparent = true;
-        bit.visual.material = mat;
-        bit.visual.userData.owned = true;
-      }
-    }
-  }
-
-  private tickPickups(list: PickupBit[], time: number, dt: number, spin: number, bob: number): void {
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const bit = list[i];
-      if (!bit) continue;
-      if (!bit.root.parent) {
-        list.splice(i, 1);
-        continue;
-      }
-      if (!bit.taken) {
-        if (bit.kind === "star" && bit.visual.material instanceof MeshToonMaterial) {
-          const colors = this.starFlashColors;
-          const hex = colors[Math.floor(time * 8) % colors.length] ?? this.starFlashColors[0]!;
-          bit.visual.material.color.set(hex);
-          bit.visual.material.emissive.set(hex);
-        }
-        if (this.reduceMotion) continue;
-        bit.root.rotation.y = time * spin;
-        bit.root.position.y = bit.baseY + Math.sin(time * bob + bit.root.position.x) * 0.04;
-        if (bit.kind === "wings") {
-          const flap = Math.sin(time * 5.5) * 0.28;
-          const left = bit.root.children[0];
-          const right = bit.root.children[1];
-          if (left) left.rotation.z = flap;
-          if (right) right.rotation.z = -flap;
-        }
-        continue;
-      }
-      bit.age += dt;
-      if (bit.kind === "heart") {
-        if (this.tickHeartPop(bit, dt)) continue;
-        this.dropPickup(bit);
-        list.splice(i, 1);
-        continue;
-      }
-      const rise = Math.min(1, bit.age / 0.28);
-      bit.root.position.y = bit.baseY + rise * 0.42;
-      const baseScale = bit.kind === "coin" ? PICKUP_ICON_SCALE : 1;
-      bit.root.scale.setScalar(baseScale * (1 + rise * 0.35));
-      bit.root.rotation.y += dt * 6;
-      if (bit.kind === "wings") {
-        for (const child of bit.root.children) {
-          if (!(child instanceof Mesh)) continue;
-          const mat = child.material;
-          if (mat instanceof MeshToonMaterial || mat instanceof MeshStandardMaterial) mat.opacity = 1 - rise;
-        }
-      } else {
-        const mat = bit.visual.material;
-        if (mat instanceof MeshToonMaterial || mat instanceof MeshStandardMaterial) mat.opacity = 1 - rise;
-      }
-      if (rise < 1) continue;
-      this.dropPickup(bit);
-      list.splice(i, 1);
-    }
-  }
-
-  /** Grow, then pop with sparks. Returns true while the pop is still playing. */
-  private tickHeartPop(bit: PickupBit, dt: number): boolean {
-    const growFor = 0.2;
-    const popFor = 0.12;
-    bit.root.rotation.y += dt * (bit.age < growFor ? 2.4 : 7);
-    if (bit.age <= growFor) {
-      const t = easeOutCubic(bit.age / growFor);
-      bit.root.scale.setScalar(PICKUP_ICON_SCALE * (1 + t * 0.95));
-      bit.root.position.y = bit.baseY + t * 0.1;
-      this.setPickupOpacity(bit, 1);
-      return true;
-    }
-    if (bit.age - dt <= growFor) this.fx.spawnPickupSparks(bit, this.fx.heartSparkColors);
-    const t = Math.min(1, (bit.age - growFor) / popFor);
-    const snap = t * t * (3 - 2 * t);
-    bit.root.scale.setScalar(PICKUP_ICON_SCALE * Math.max(0.01, 1.95 * (1 - snap)));
-    bit.root.position.y = bit.baseY + 0.1 + snap * 0.06;
-    this.setPickupOpacity(bit, 1 - snap);
-    return t < 1;
-  }
-
-  private setPickupOpacity(bit: PickupBit, opacity: number): void {
-    if (bit.kind === "heart" || bit.kind === "wings") {
-      for (const child of bit.root.children) {
-        if (!(child instanceof Mesh)) continue;
-        const mat = child.material;
-        if (
-          mat instanceof MeshToonMaterial
-          || mat instanceof MeshStandardMaterial
-          || mat instanceof MeshBasicMaterial
-        ) {
-          const base = typeof child.userData.baseOpacity === "number" ? child.userData.baseOpacity : 1;
-          mat.opacity = base * opacity;
-        }
-      }
-      return;
-    }
-    const mat = bit.visual.material;
-    if (mat instanceof MeshToonMaterial || mat instanceof MeshStandardMaterial) mat.opacity = opacity;
-  }
-
-  private dropPickup(bit: PickupBit): void {
-    bit.group.remove(bit.root);
-    if (bit.kind === "heart" || bit.kind === "wings") {
-      for (const child of bit.root.children) {
-        if (!(child instanceof Mesh)) continue;
-        if (
-          child.userData.owned === true
-          && (child.material instanceof MeshToonMaterial
-            || child.material instanceof MeshStandardMaterial
-            || child.material instanceof MeshBasicMaterial)
-        ) {
-          child.material.dispose();
-        }
-      }
-      return;
-    }
-    if (
-      bit.visual.userData.owned === true
-      && (bit.visual.material instanceof MeshToonMaterial || bit.visual.material instanceof MeshStandardMaterial)
-    ) {
-      bit.visual.material.dispose();
-    }
-  }
-
   private addPieces(parent: Group, pieces: Piece[], theme: FloorThemeId): Mesh | null {
-    const surfaces = this.themeSurfaces.get(theme);
+    const surfaces = this.mats.themeSurfaces.get(theme);
     const groups = new Map<PieceKind, BufferGeometry[]>();
     const switchGroups = new Map<number, BufferGeometry[]>();
     for (const piece of pieces) {
@@ -1971,7 +1273,7 @@ export class MazeWorld {
       if (geos.length > 1) {
         for (const geo of geos) geo.dispose();
       }
-      const material = this.switchFloorMats[tone] ?? this.switchFloorMats[0]!;
+      const material = this.mats.switchFloorMats[tone] ?? this.mats.switchFloorMats[0]!;
       const mesh = new Mesh(merged, material);
       mesh.userData.pieceKind = "switch";
       mesh.receiveShadow = true;
@@ -1989,7 +1291,7 @@ export class MazeWorld {
       if (kind === "frame") return surfaces.frame;
       if (kind === "roof") return surfaces.wall;
     }
-    return this.materials[kind];
+    return this.mats.materials[kind];
   }
 
   private syncShell(dt: number, snap: boolean): void {
@@ -1999,7 +1301,7 @@ export class MazeWorld {
       const mesh = this.frames[index];
       if (!mesh) continue;
       const theme = (mesh.userData.theme as FloorThemeId | undefined) ?? DEFAULT_FLOOR_THEME;
-      const surfaces = this.themeSurfaces.get(theme);
+      const surfaces = this.mats.themeSurfaces.get(theme);
       if (!surfaces) continue;
       if (index === current) {
         if (mesh.material !== surfaces.glass) {
@@ -2035,360 +1337,35 @@ export class MazeWorld {
   }
 
   private addMarkers(parent: Group, layout: MazeLayout): void {
-    const start = new Mesh(facet(new TorusGeometry(0.26, 0.04, 4, 8)), this.startRingMat);
+    const start = new Mesh(facet(new TorusGeometry(0.26, 0.04, 4, 8)), this.mats.startRingMat);
     start.rotation.x = Math.PI / 2;
     start.position.set(layout.start.x, 0.03, layout.start.z);
     parent.add(start);
 
     const goal = layout.hatch ?? layout.goal;
-    const ring = new Mesh(facet(new TorusGeometry(0.34, 0.045, 4, 8)), this.goalRingMat);
+    const ring = new Mesh(facet(new TorusGeometry(0.34, 0.045, 4, 8)), this.mats.goalRingMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.set(goal.x, 0.045, goal.z);
     ring.renderOrder = 2;
     this.goalRings.push(ring);
     parent.add(ring);
 
-    const gate = new Mesh(this.exitGateGeometry, this.exitGateMat);
+    const gate = new Mesh(this.exitGateGeometry, this.mats.exitGateMat);
     gate.position.set(goal.x, EXIT_GATE_H / 2 + 0.02, goal.z);
     gate.renderOrder = 3;
     this.goalGates.push(gate);
     parent.add(gate);
 
-    const light = new PointLight(this.goalLightColor, 3.2, 4.2, 2);
+    const light = new PointLight(this.mats.goalLightColor, 3.2, 4.2, 2);
     light.position.set(goal.x, 0.62, goal.z);
     this.goalLights.push(light);
     parent.add(light);
   }
 
-  private buildHomeScene(): void {
-    this.clearMeadow();
-    const tower = this.tower;
-    if (!tower) return;
-    // Compact rocky island — ocean fills the horizons beyond the shore.
-    const span = Math.max(tower.width, tower.depth) * HOME_ISLAND_SPAN_MULT;
-    const group = new Group();
-    group.position.y = -MEADOW_DROP;
-    group.visible = true;
-    group.userData.generated = true;
-    this.fx.rainCooldown = 0.01;
-
-    const homeCtx = this.homeTowerContext();
-    const freeIsle = addFreePlayIsland(homeCtx, group, span, {
-      trunk: this.treeMats.trunk,
-      palm: this.palmMat,
-      palmLit: this.palmLitMat,
-    });
-    const createIsle = addCreateIsland(homeCtx, group, span, this.materials.frame);
-    const savedIsle = addSavedIsland(homeCtx, group, span, this.groundMats.winNeon);
-    this.homeFreeIslandAt.set(freeIsle.x, 0, freeIsle.z);
-    this.homeOcean = addHomeOcean(group, [
-      { x: 0, z: 0, r: span * 0.52 },
-      { x: freeIsle.x, z: freeIsle.z, r: freeIsle.radius },
-      { x: createIsle.x, z: createIsle.z, r: createIsle.radius },
-      { x: savedIsle.x, z: savedIsle.z, r: savedIsle.radius },
-    ]);
-
-    const pad = new Mesh(new BoxGeometry(span, 0.42, span), this.groundMats.failGroundDark);
-    pad.position.y = -0.12;
-    pad.receiveShadow = organicProps;
-    group.add(pad);
-
-    // Cliff lip so the island reads as rock rising from the sea.
-    const cliff = new Mesh(
-      new BoxGeometry(span * 1.04, 0.55, span * 1.04),
-      this.groundMats.failGroundDark,
-    );
-    cliff.position.y = -0.28;
-    cliff.receiveShadow = organicProps;
-    cliff.castShadow = organicProps;
-    group.add(cliff);
-
-    const tiles = Math.max(6, Math.round(span / 2.0));
-    if (this.failFloorMat.map) {
-      this.failFloorMat.map.repeat.set(tiles, tiles);
-      this.failFloorMat.map.needsUpdate = true;
-    }
-    const carpet = new Mesh(new PlaneGeometry(span, span), this.failFloorMat);
-    carpet.rotation.x = -Math.PI / 2;
-    carpet.position.y = 0.01;
-    carpet.receiveShadow = organicProps;
-    group.add(carpet);
-
-    addBarrenRocks(homeCtx, group, span);
-    // Tower footprint still keyed to the playable tower span, not the island pad.
-    const towerSpan = Math.max(tower.width, tower.depth) * MEADOW_SPAN_MULT;
-    addOminousTower(homeCtx, group, towerSpan);
-    addHomeShacks(homeCtx, group, span, towerSpan * 0.36);
-    this.homeSkyLogo = addHomeSkyLogo(group);
-
-    const light = new PointLight("#eef4ff", 0, span * 3.2, 1.6);
-    light.position.set(0, 1.5, span * 0.15);
-    group.add(light);
-    this.lightningLight = light;
-
-    // Soft fill so the tower silhouette stays readable under the storm sky.
-    const wash = new PointLight("#8a9bb0", 2.2, span * 1.8, 2);
-    wash.position.set(span * 0.22, HOME_TOWER_H * 0.55, span * 0.35);
-    group.add(wash);
-    const rim = new PointLight("#6a8098", 1.6, span * 1.6, 2);
-    rim.position.set(-span * 0.3, HOME_TOWER_H * 0.4, -span * 0.2);
-    group.add(rim);
-
-    this.board.add(group);
-    this.gallery.meadow = group;
-    for (let i = 0; i < 64; i += 1) this.fx.spawnRaindrop(group);
-  }
-
-  private homeTowerContext(): HomeTowerContext {
-    return {
-      groundMats: this.groundMats,
-      frameMat: this.materials.frame,
-      onFloorMat: (mat) => {
-        this.homeTowerFloorMat = mat;
-      },
-      onWallMat: (mat) => {
-        this.homeTowerWallMat = mat;
-      },
-      onTowerDoorRoot: (root) => {
-        this.homeDoorRoot = root;
-      },
-      onFreeDoorRoot: (root) => {
-        this.homeFreeDoorRoot = root;
-      },
-      // Create/saved hatches are set dressing for the orbit shot (no enter dive).
-      onCreateDoorRoot: () => {},
-      onSavedDoorRoot: () => {},
-    };
-  }
-
-  private applyHomeLighting(): void {
-    this.hemiLight.intensity = 0.48;
-    this.ambientLight.intensity = 0.22;
-    this.key.intensity = 0.85;
-    this.key.color.set("#b0bec8");
-    this.key.position.set(6, HOME_TOWER_H * 0.85, 10);
-  }
-
-  private restoreHomeLighting(): void {
-    this.hemiLight.intensity = 0.7;
-    this.ambientLight.intensity = 0.28;
-    this.key.intensity = 1.45;
-    this.key.color.set("#fff6ea");
-    this.key.position.set(4.4, 12.8, 6.2);
-    this.key.shadow.bias = -0.0005;
-    this.key.shadow.normalBias = 0.02;
-    this.key.shadow.camera.near = 1;
-  }
-
-  private tickLightning(dt: number): void {
-    if (!this.homeBackdrop || this.reduceMotion) {
-      if (this.lightningLight) this.lightningLight.intensity = 0;
-      if (this.lightningBolt) this.lightningBolt.visible = false;
-      this.setTowerLightningFlash(0);
-      return;
-    }
-    this.lightningCooldown -= dt;
-    if (this.lightningFlash > 0) {
-      this.lightningFlash -= dt;
-      const peak = this.lightningFlash > 0.05;
-      const after = this.lightningFlash > 0.02;
-      const burst = peak
-        ? 28 + Math.random() * 22
-        : after
-          ? 8 + Math.random() * 10
-          : 1.2 + Math.random() * 2.5;
-      if (this.lightningLight) this.lightningLight.intensity = burst;
-      this.hemiLight.intensity = 0.48 + burst * 0.12;
-      this.ambientLight.intensity = 0.22 + burst * 0.07;
-      this.key.intensity = 0.85 + burst * 0.08;
-      // Tower stack is tall — emissive flash so every floor reads the strike.
-      this.setTowerLightningFlash(peak ? 0.85 + Math.random() * 0.35 : after ? 0.35 : 0.08);
-      if (this.lightningBolt) this.lightningBolt.visible = peak || after;
-      if (this.lightningFlash <= 0) {
-        if (this.lightningLight) this.lightningLight.intensity = 0;
-        this.dropLightningBolt();
-        this.hemiLight.intensity = 0.48;
-        this.ambientLight.intensity = 0.22;
-        this.key.intensity = 0.85;
-        this.setTowerLightningFlash(0);
-      }
-      return;
-    }
-    if (this.lightningCooldown > 0) return;
-    this.strikeLightning();
-    // Frequent double/triple cracks for a violent storm.
-    this.lightningCooldown = Math.random() < 0.55
-      ? 0.08 + Math.random() * 0.16
-      : 0.9 + Math.random() * 2.4;
-  }
-
-  private setTowerLightningFlash(amount: number): void {
-    const a = Math.max(0, amount);
-    if (this.homeTowerFloorMat) this.homeTowerFloorMat.emissiveIntensity = a * 0.9;
-    if (this.homeTowerWallMat) this.homeTowerWallMat.emissiveIntensity = a;
-    this.voidSky.setLightningFlash(a);
-  }
-
-  private strikeLightning(): void {
-    const meadow = this.gallery.meadow;
-    if (!meadow) return;
-    this.lightningFlash = 0.16 + Math.random() * 0.12;
-    const span = HOME_BACKDROP_SPAN * 4.2;
-    const side = Math.random() < 0.5 ? -1 : 1;
-    // Strike beside the tower, mid-height so the stack catches the flash.
-    const x = side * (span * (0.12 + Math.random() * 0.22));
-    const z = span * (0.08 + Math.random() * 0.18) * (Math.random() < 0.5 ? 1 : -0.35);
-    if (this.lightningLight) {
-      this.lightningLight.position.set(x, HOME_TOWER_H * (0.35 + Math.random() * 0.45), z);
-      this.lightningLight.intensity = 36;
-      this.lightningLight.distance = Math.max(span * 2.8, HOME_TOWER_H * 2.4);
-    }
-    if (this.lightningBolt) this.dropLightningBolt();
-    const bolt = new Group();
-    bolt.userData.generated = true;
-    const coreMat = new MeshBasicMaterial({
-      color: "#f4f8ff",
-      transparent: true,
-      opacity: 1,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const glowMat = new MeshBasicMaterial({
-      color: "#9eb8ff",
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    bolt.userData.boltMat = coreMat;
-    bolt.userData.boltGlowMat = glowMat;
-
-    const skyY = HOME_TOWER_H * 2.1 + Math.random() * 2.5;
-    const floorY = 0.06;
-    this.addLightningFork(bolt, coreMat, glowMat, x, skyY, z, x, floorY, z, 0.11, true);
-
-    // Side branches that peel off mid-fall.
-    const branches = 2 + Math.floor(Math.random() * 3);
-    for (let b = 0; b < branches; b += 1) {
-      const t = 0.25 + Math.random() * 0.45;
-      const by = skyY + (floorY - skyY) * t;
-      const bx = x + (Math.random() - 0.5) * 0.4;
-      const bz = z + (Math.random() - 0.5) * 0.4;
-      const endX = bx + side * (1.2 + Math.random() * 2.4);
-      const endZ = bz + (Math.random() - 0.5) * 2.2;
-      const endY = Math.max(floorY, by - (2.5 + Math.random() * 5.5));
-      this.addLightningFork(bolt, coreMat, glowMat, bx, by, bz, endX, endY, endZ, 0.055, false);
-    }
-
-    // Ground bloom where the bolt hits the barren floor.
-    const bloom = new Mesh(
-      new BoxGeometry(0.55 + Math.random() * 0.35, 0.08, 0.55 + Math.random() * 0.35),
-      glowMat,
-    );
-    bloom.position.set(x, 0.08, z);
-    bolt.add(bloom);
-
-    meadow.add(bolt);
-    this.lightningBolt = bolt;
-  }
-
-  private addLightningFork(
-    parent: Group,
-    coreMat: MeshBasicMaterial,
-    glowMat: MeshBasicMaterial,
-    x0: number,
-    y0: number,
-    z0: number,
-    x1: number,
-    y1: number,
-    z1: number,
-    thickness: number,
-    main: boolean,
-  ): void {
-    const drop = Math.max(0.5, y0 - y1);
-    const segments = main
-      ? Math.max(10, Math.round(drop / 1.15))
-      : Math.max(4, Math.round(drop / 1.6));
-    let cx = x0;
-    let cy = y0;
-    let cz = z0;
-    for (let i = 0; i < segments; i += 1) {
-      const t = (i + 1) / segments;
-      const remain = segments - i;
-      const step = (cy - y1) / remain;
-      const len = Math.min(step, 0.7 + Math.random() * 1.35);
-      const jag = main ? 0.85 : 1.25;
-      const nx = i === segments - 1
-        ? x1
-        : cx + (x1 - cx) * (1 / remain) + (Math.random() - 0.5) * jag;
-      const nz = i === segments - 1
-        ? z1
-        : cz + (z1 - cz) * (1 / remain) + (Math.random() - 0.5) * jag * 0.85;
-      const ny = i === segments - 1 ? y1 : cy - len;
-      const dx = nx - cx;
-      const dy = ny - cy;
-      const dz = nz - cz;
-      const segLen = Math.hypot(dx, dy, dz) || 0.01;
-      const thick = thickness * (main ? (1.15 - t * 0.35) : 0.7);
-      const core = new Mesh(new BoxGeometry(thick, segLen, thick), coreMat);
-      const glow = new Mesh(new BoxGeometry(thick * 2.6, segLen * 1.02, thick * 2.6), glowMat);
-      const midX = (cx + nx) * 0.5;
-      const midY = (cy + ny) * 0.5;
-      const midZ = (cz + nz) * 0.5;
-      const orient = (mesh: Mesh): void => {
-        mesh.position.set(midX, midY, midZ);
-        mesh.quaternion.setFromUnitVectors(
-          new Vector3(0, 1, 0),
-          new Vector3(dx / segLen, dy / segLen, dz / segLen),
-        );
-        parent.add(mesh);
-      };
-      orient(glow);
-      orient(core);
-      cx = nx;
-      cy = ny;
-      cz = nz;
-    }
-  }
-
-  private dropLightningBolt(): void {
-    const bolt = this.lightningBolt;
-    if (!bolt) return;
-    this.gallery.meadow?.remove(bolt);
-    const mat = bolt.userData.boltMat;
-    const glow = bolt.userData.boltGlowMat;
-    bolt.traverse((child) => {
-      if (!(child instanceof Mesh)) return;
-      child.geometry.dispose();
-    });
-    if (mat instanceof MeshBasicMaterial) mat.dispose();
-    if (glow instanceof MeshBasicMaterial) glow.dispose();
-    this.lightningBolt = null;
-  }
-
-  private clearLightning(): void {
-    this.lightningFlash = 0;
-    this.lightningCooldown = 1;
-    if (this.lightningLight) {
-      this.lightningLight.intensity = 0;
-      this.lightningLight = null;
-    }
-    this.dropLightningBolt();
-    this.setTowerLightningFlash(0);
-  }
-
   private clearMeadow(): void {
     this.fx.clearFireworks();
     this.fx.clearRain();
-    this.dropLightningBolt();
-    this.lightningLight = null;
-    this.setTowerLightningFlash(0);
-    this.homeTowerFloorMat = null;
-    this.homeTowerWallMat = null;
-    this.homeDoorRoot = null;
-    this.homeFreeDoorRoot = null;
-    this.homeSkyLogo = null;
-    this.homeOcean = null;
+    this.home.detachMeadowRefs();
     this.gallery.clear();
   }
 
@@ -2428,7 +1405,7 @@ export class MazeWorld {
       return;
     }
     if (!this.tower) return;
-    if (this.homeBackdrop) {
+    if (this.home.active) {
       this.placeHomeCamera();
       return;
     }
@@ -2502,22 +1479,22 @@ export class MazeWorld {
     if (!tower) return;
     const meadowY = this.gallery.meadow?.position.y ?? defaultMeadowY();
     placeHomeBackdropCamera(this.meadowCamEye, this.meadowCamLook, {
-      homeViewEye: this.homeViewEye,
-      homeViewLook: this.homeViewLook,
+      homeViewEye: this.home.viewEye,
+      homeViewLook: this.home.viewLook,
       meadowCamEye: this.meadowCamEye,
       meadowCamLook: this.meadowCamLook,
     }, {
       tower,
       meadowY,
-      homeOrbit: this.homeOrbit,
+      homeOrbit: this.home.orbit,
       glance: this.playGlance,
-      homeView: this.homeView,
-      homeViewBlend: this.homeViewBlend,
-      homeViewFromEye: this.homeViewFromEye,
-      homeViewFromLook: this.homeViewFromLook,
+      homeView: this.home.view,
+      homeViewBlend: this.home.viewBlend,
+      homeViewFromEye: this.home.viewFromEye,
+      homeViewFromLook: this.home.viewFromLook,
       boardQuat: this.board.quaternion,
-      homeArriveT: this.homeArriveT,
-      freeIsland: this.homeFreeIslandAt,
+      homeArriveT: this.home.arriveT,
+      freeIsland: this.home.freeIslandAt,
     });
 
     this.camera.position.copy(this.meadowCamEye);
@@ -2575,8 +1552,8 @@ export class MazeWorld {
   private addTileMarks(parent: Group, layout: MazeLayout): void {
     for (const warp of layout.warps) {
       const tone = warp.pair % WARP_COLOR_COUNT;
-      const mat = this.warpMats[tone];
-      const gateMat = this.warpGateMats[tone];
+      const mat = this.mats.warpMats[tone];
+      const gateMat = this.mats.warpGateMats[tone];
       if (!mat || !gateMat) continue;
       const spin = new Group();
       spin.position.set(warp.x, 0, warp.z);
@@ -2598,7 +1575,7 @@ export class MazeWorld {
 
     for (const plate of layout.switches) {
       const tone = plate.tone % SWITCH_COLOR_COUNT;
-      const cubeMat = this.switchCubeMats[tone];
+      const cubeMat = this.mats.switchCubeMats[tone];
       if (!cubeMat) continue;
       const group = new Group();
       group.position.set(plate.x, 0, plate.z);
@@ -2630,7 +1607,7 @@ export class MazeWorld {
 
   private addLoose(parent: Group, piece: Piece, theme: FloorThemeId = DEFAULT_FLOOR_THEME): void {
     const geo = new BoxGeometry(piece.hx * 2, piece.hy * 2, piece.hz * 2);
-    const surfaces = this.themeSurfaces.get(theme);
+    const surfaces = this.mats.themeSurfaces.get(theme);
     const shared = this.surfaceMaterial(piece.kind, surfaces);
     const material = piece.oneWay
       ? this.gateWallMaterials(piece.oneWay)
@@ -2665,7 +1642,12 @@ export class MazeWorld {
       mesh.userData.apart = 0;
       mesh.userData.dustAt = 0;
       mesh.userData.burst = false;
-      const well = makeCrumbleWell(piece, this.materials.pit, this.materials.lip, this.voidStarMat);
+      const well = makeCrumbleWell(
+        piece,
+        this.mats.materials.pit,
+        this.mats.materials.lip,
+        this.voidStarMat,
+      );
       well.visible = false;
       mesh.add(well);
       mesh.userData.well = well;
@@ -2711,9 +1693,9 @@ export class MazeWorld {
 
   /** Box face order: +x, -x, +y, -y, +z, -z — green on entry, red on blocked; top matches editor. */
   private gateWallMaterials(dir: NonNullable<Piece["oneWay"]>): MeshToonMaterial[] {
-    const ok = this.gateOkWallMat.clone();
-    const no = this.gateNoWallMat.clone();
-    const edge = this.gateEdgeWallMat.clone();
+    const ok = this.mats.gateOkWallMat.clone();
+    const no = this.mats.gateNoWallMat.clone();
+    const edge = this.mats.gateEdgeWallMat.clone();
     const top = this.gateTopMaterial(dir);
     if (dir === "e") return [no, ok, top, edge, edge, edge];
     if (dir === "w") return [ok, no, top, edge, edge, edge];
@@ -2724,7 +1706,7 @@ export class MazeWorld {
   /** Half green / half red on +y, same split as the editor wall preview. */
   private gateTopMaterial(dir: NonNullable<Piece["oneWay"]>): MeshToonMaterial {
     const mat = toon("#ffffff", "#ffffff", 0.22);
-    mat.map = this.gateTopTextures[dir];
+    mat.map = this.mats.gateTopTextures[dir];
     return mat;
   }
 
@@ -2737,8 +1719,8 @@ export class MazeWorld {
   /** Green tick on entry, red bang on blocked, arrow on top pointing travel. */
   private addGateSigns(mesh: Mesh, piece: Piece): void {
     if (!piece.oneWay) return;
-    const allow = new Mesh(this.gateSignGeometry, this.gateAllowMat);
-    const deny = new Mesh(this.gateSignGeometry, this.gateDenyMat);
+    const allow = new Mesh(this.gateSignGeometry, this.mats.gateAllowMat);
+    const deny = new Mesh(this.gateSignGeometry, this.mats.gateDenyMat);
     const size = 0.3;
     const pad = 0.018;
     allow.scale.setScalar(size);
@@ -2768,7 +1750,7 @@ export class MazeWorld {
     }
 
     const dir = DIRECTION_VECTOR[piece.oneWay];
-    const arrow = new Mesh(this.arrowGeometry, this.gateMarkMat);
+    const arrow = new Mesh(this.arrowGeometry, this.mats.gateMarkMat);
     arrow.position.set(0, piece.hy + 0.02, 0);
     arrow.rotation.y = Math.atan2(-dir.x, -dir.z);
     arrow.scale.set(0.8, 1, 0.9);
@@ -2827,63 +1809,73 @@ export class MazeWorld {
   }
 
   private syncTiles(pose: Pose, time: number): void {
-    const smashed = new Set(pose.smashed);
-    for (let i = this.smashWalls.length - 1; i >= 0; i -= 1) {
-      const mesh = this.smashWalls[i];
-      if (!mesh?.parent) {
-        this.smashWalls.splice(i, 1);
-        continue;
-      }
-      const id = mesh.userData.wall as string;
-      const gone = smashed.has(id);
-      if (gone && !mesh.userData.shattered) {
-        mesh.userData.shattered = true;
-        mesh.visible = false;
-        if (!this.reduceMotion) {
-          const piece = mesh.userData.piece as Piece;
-          const floorY = (mesh.parent as Group | null)?.position.y ?? 0;
-          this.board.updateWorldMatrix(true, true);
-          this.fx.spawnWallBurst(piece, floorY, this.board.quaternion, mesh);
+    const fast = pose as PoseWithSets;
+    if (this.smashWalls.length > 0) {
+      const smashed = fast.smashedSet ?? new Set(pose.smashed);
+      for (let i = this.smashWalls.length - 1; i >= 0; i -= 1) {
+        const mesh = this.smashWalls[i];
+        if (!mesh?.parent) {
+          this.smashWalls.splice(i, 1);
+          continue;
         }
-      } else if (!gone && mesh.userData.shattered) {
-        mesh.userData.shattered = false;
-        mesh.visible = true;
-        mesh.position.y = mesh.userData.restY as number;
+        const id = mesh.userData.wall as string;
+        const gone = smashed.has(id);
+        if (gone && !mesh.userData.shattered) {
+          mesh.userData.shattered = true;
+          mesh.visible = false;
+          if (!this.reduceMotion) {
+            const piece = mesh.userData.piece as Piece;
+            const floorY = (mesh.parent as Group | null)?.position.y ?? 0;
+            this.board.updateWorldMatrix(true, true);
+            this.fx.spawnWallBurst(piece, floorY, this.board.quaternion, mesh);
+          }
+        } else if (!gone && mesh.userData.shattered) {
+          mesh.userData.shattered = false;
+          mesh.visible = true;
+          mesh.position.y = mesh.userData.restY as number;
+        }
       }
     }
 
-    const open = new Set(pose.gates);
-    for (let i = this.gateMeshes.length - 1; i >= 0; i -= 1) {
-      const mesh = this.gateMeshes[i];
-      if (!mesh?.parent) {
-        this.gateMeshes.splice(i, 1);
-        continue;
+    if (this.gateMeshes.length > 0 || this.switchSpins.length > 0) {
+      const open = fast.gatesSet ?? new Set(pose.gates);
+      for (let i = this.gateMeshes.length - 1; i >= 0; i -= 1) {
+        const mesh = this.gateMeshes[i];
+        if (!mesh?.parent) {
+          this.gateMeshes.splice(i, 1);
+          continue;
+        }
+        if (mesh.userData.shattered) continue;
+        const rest = mesh.userData.restY as number;
+        const target = open.has(mesh.userData.gate as string) ? rest - 0.86 : rest;
+        const blend = this.reduceMotion ? 1 : 0.22;
+        mesh.position.y += (target - mesh.position.y) * blend;
       }
-      if (mesh.userData.shattered) continue;
-      const rest = mesh.userData.restY as number;
-      const target = open.has(mesh.userData.gate as string) ? rest - 0.86 : rest;
-      const blend = this.reduceMotion ? 1 : 0.22;
-      mesh.position.y += (target - mesh.position.y) * blend;
+
+      if (this.switchSpins.length > 0) {
+        this.syncSwitchCubes(open);
+      }
     }
 
-    this.syncSwitchCubes(open);
-
-    const openWays = new Set(pose.oneWays);
-    for (let i = this.oneWayMeshes.length - 1; i >= 0; i -= 1) {
-      const mesh = this.oneWayMeshes[i];
-      if (!mesh?.parent) {
-        this.oneWayMeshes.splice(i, 1);
-        continue;
+    if (this.oneWayMeshes.length > 0) {
+      const openWays = fast.oneWaysSet ?? new Set(pose.oneWays);
+      for (let i = this.oneWayMeshes.length - 1; i >= 0; i -= 1) {
+        const mesh = this.oneWayMeshes[i];
+        if (!mesh?.parent) {
+          this.oneWayMeshes.splice(i, 1);
+          continue;
+        }
+        if (mesh.userData.shattered) continue;
+        const rest = mesh.userData.restY as number;
+        const id = mesh.userData.wall as string | undefined;
+        const target = id && openWays.has(id) ? rest - 0.86 : rest;
+        const blend = this.reduceMotion ? 1 : 0.28;
+        mesh.position.y += (target - mesh.position.y) * blend;
       }
-      if (mesh.userData.shattered) continue;
-      const rest = mesh.userData.restY as number;
-      const id = mesh.userData.wall as string | undefined;
-      const target = id && openWays.has(id) ? rest - 0.86 : rest;
-      const blend = this.reduceMotion ? 1 : 0.28;
-      mesh.position.y += (target - mesh.position.y) * blend;
     }
 
-    const crumble = new Map(pose.crumbles.map((item) => [item.cell, item]));
+    if (this.crumbleMeshes.length === 0) return;
+    const crumble = fast.crumbleMap ?? new Map(pose.crumbles.map((item) => [item.cell, item]));
     for (let i = this.crumbleMeshes.length - 1; i >= 0; i -= 1) {
       const mesh = this.crumbleMeshes[i];
       if (!mesh?.parent) {
@@ -2968,25 +1960,22 @@ export class MazeWorld {
 
   private disposeGenerated(child: object): void {
     if (!(child instanceof Mesh)) return;
+    if (this.fx.ownsMesh(child)) return;
     const shared =
       child.geometry === this.arrowGeometry
       || child.geometry === this.gateSignGeometry
-      || child.geometry === this.heartGeometry
-      || child.geometry === this.coinGeometry
-      || child.geometry === this.starGeometry
-      || child.geometry === this.wingGeometry
-      || child.geometry === this.ghostGeometry
+      || this.pickups.ownsGeometry(child.geometry)
       || this.fx.ownsGeometry(child.geometry)
       || child.geometry === this.switchCubeGeometry
       || child.geometry === this.warpGateGeometry
       || child.geometry === this.exitGateGeometry;
-    if (this.switchCubeMats.includes(child.material as MeshToonMaterial)) {
+    if (this.mats.switchCubeMats.includes(child.material as MeshToonMaterial)) {
       return;
     }
     if (
-      child.material === this.gateAllowMat
-      || child.material === this.gateDenyMat
-      || child.material === this.gateMarkMat
+      child.material === this.mats.gateAllowMat
+      || child.material === this.mats.gateDenyMat
+      || child.material === this.mats.gateMarkMat
     ) {
       return;
     }
@@ -3031,11 +2020,7 @@ export class MazeWorld {
     this.goalLights.length = 0;
     this.exitBreached = false;
     this.gallery.meadow = null;
-    this.hearts.length = 0;
-    this.coins.length = 0;
-    this.stars.length = 0;
-    this.wings.length = 0;
-    this.ghosts.length = 0;
+    this.pickups.clear();
     this.warpSpins.length = 0;
     this.switchSpins.length = 0;
     this.gateMeshes.length = 0;
@@ -3070,12 +2055,12 @@ export class MazeWorld {
     }
     this.starFlashing = true;
     if (this.reduceMotion) {
-      this.paintBallColor(this.starFlashColors[0] ?? this.ballBaseColor, "#ffffff");
+      this.paintBallColor(this.mats.starFlashColors[0] ?? this.ballBaseColor, "#ffffff");
       return;
     }
     const hurry = pose.starPower < 0.28;
     const rate = hurry ? 16 : 8;
-    const colors = this.starFlashColors;
+    const colors = this.mats.starFlashColors;
     const index = Math.floor(time * rate) % colors.length;
     const hex = colors[index] ?? this.ballBaseColor;
     this.paintBallColor(hex, "#ffffff");

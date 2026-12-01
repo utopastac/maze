@@ -1,9 +1,34 @@
 import {
+  COLLECTIBLE_KINDS,
+  clearAllCollectibles,
+  clearCellCollectibles,
+  cloneCollectibles,
+  collectibleAt,
+  collectibleList,
+  emptyCollectibles,
+  ensureCollectibles,
+  filterCollectibles,
+  hasCollectible,
+  isCollectibleKind,
+  mapCollectibles,
+  scrubCollectibleLists,
+  setCollectibleList,
+  type CollectibleKind,
+} from "./collectibles.ts";
+import {
   clampSkyThemeIndex,
   cloneFloorPhysics,
   type FloorPhysics,
 } from "./playSettings.ts";
 import { DEFAULT_FLOOR_THEME, parseFloorTheme, type FloorThemeId } from "./theme.ts";
+
+export {
+  COLLECTIBLE_KINDS,
+  collectibleAt,
+  hasCollectible,
+  isCollectibleKind,
+  type CollectibleKind,
+};
 
 export const Wall = {
   north: 1,
@@ -145,11 +170,7 @@ export function carveFloor(
     walls,
     holes,
     tiles: [],
-    hearts: [],
-    coins: [],
-    stars: [],
-    wings: [],
-    ghosts: [],
+    ...emptyCollectibles(),
     oneWays: [],
     start: originCell,
     goal,
@@ -162,11 +183,7 @@ export function carveFloor(
 export function ensureMaze(maze: Maze): Maze {
   if (!maze.holes) maze.holes = [];
   if (!maze.tiles) maze.tiles = [];
-  if (!maze.hearts) maze.hearts = [];
-  if (!maze.coins) maze.coins = [];
-  if (!maze.stars) maze.stars = [];
-  if (!maze.wings) maze.wings = [];
-  if (!maze.ghosts) maze.ghosts = [];
+  ensureCollectibles(maze);
   if (!maze.oneWays) maze.oneWays = [];
   return maze;
 }
@@ -179,11 +196,7 @@ export function cloneMaze(maze: Maze): Maze {
     walls: src.walls.map((row) => row.slice()),
     holes: src.holes.map((hole) => ({ c: hole.c, r: hole.r })),
     tiles: src.tiles.map((tile) => cloneTile(tile)),
-    hearts: src.hearts.map((heart) => ({ c: heart.c, r: heart.r })),
-    coins: src.coins.map((coin) => ({ c: coin.c, r: coin.r })),
-    stars: src.stars.map((star) => ({ c: star.c, r: star.r })),
-    wings: src.wings.map((wing) => ({ c: wing.c, r: wing.r })),
-    ghosts: src.ghosts.map((ghost) => ({ c: ghost.c, r: ghost.r })),
+    ...cloneCollectibles(src),
     oneWays: src.oneWays.map((gate) => ({ ...gate })),
     start: { ...src.start },
     goal: { ...src.goal },
@@ -212,21 +225,7 @@ export function resizeMaze(maze: Maze, cols: number, rows: number): Maze {
     tiles: src.tiles
       .filter((tile) => tile.c < nextCols && tile.r < nextRows)
       .map((tile) => cloneTile(tile)),
-    hearts: src.hearts
-      .filter((heart) => heart.c < nextCols && heart.r < nextRows)
-      .map((heart) => ({ c: heart.c, r: heart.r })),
-    coins: src.coins
-      .filter((coin) => coin.c < nextCols && coin.r < nextRows)
-      .map((coin) => ({ c: coin.c, r: coin.r })),
-    stars: src.stars
-      .filter((star) => star.c < nextCols && star.r < nextRows)
-      .map((star) => ({ c: star.c, r: star.r })),
-    wings: src.wings
-      .filter((wing) => wing.c < nextCols && wing.r < nextRows)
-      .map((wing) => ({ c: wing.c, r: wing.r })),
-    ghosts: src.ghosts
-      .filter((ghost) => ghost.c < nextCols && ghost.r < nextRows)
-      .map((ghost) => ({ c: ghost.c, r: ghost.r })),
+    ...cloneCollectibles(src),
     oneWays: src.oneWays
       .filter((gate) => gate.c < nextCols && gate.r < nextRows)
       .map((gate) => ({ ...gate })),
@@ -235,6 +234,7 @@ export function resizeMaze(maze: Maze, cols: number, rows: number): Maze {
     hatch: src.hatch ? clampCell(src.hatch, nextCols, nextRows) : null,
     theme: parseFloorTheme(src.theme),
   };
+  filterCollectibles(next, (point) => point.c < nextCols && point.r < nextRows);
   const physics = cloneFloorPhysics(src.physics);
   if (physics) next.physics = physics;
   if (typeof src.skyTheme === "number") next.skyTheme = clampSkyThemeIndex(src.skyTheme);
@@ -286,11 +286,7 @@ export function insertColumn(maze: Maze, at: number): Maze {
   next.hatch = next.hatch ? shiftPointCol(next.hatch, index, 1) : null;
   next.holes = next.holes.map((hole) => shiftPointCol(hole, index, 1));
   next.tiles = next.tiles.map((tile) => shiftTileCol(tile, index, 1));
-  next.hearts = next.hearts.map((heart) => shiftPointCol(heart, index, 1));
-  next.coins = next.coins.map((coin) => shiftPointCol(coin, index, 1));
-  next.stars = next.stars.map((star) => shiftPointCol(star, index, 1));
-  next.wings = next.wings.map((wing) => shiftPointCol(wing, index, 1));
-  next.ghosts = next.ghosts.map((ghost) => shiftPointCol(ghost, index, 1));
+  mapCollectibles(next, (point) => shiftPointCol(point, index, 1));
   next.oneWays = shiftOneWaysCol(next.oneWays, index, 1);
   openInsertSeamCol(next, index);
   sealBorder(next);
@@ -311,11 +307,7 @@ export function insertRow(maze: Maze, at: number): Maze {
   next.hatch = next.hatch ? shiftPointRow(next.hatch, index, 1) : null;
   next.holes = next.holes.map((hole) => shiftPointRow(hole, index, 1));
   next.tiles = next.tiles.map((tile) => shiftTileRow(tile, index, 1));
-  next.hearts = next.hearts.map((heart) => shiftPointRow(heart, index, 1));
-  next.coins = next.coins.map((coin) => shiftPointRow(coin, index, 1));
-  next.stars = next.stars.map((star) => shiftPointRow(star, index, 1));
-  next.wings = next.wings.map((wing) => shiftPointRow(wing, index, 1));
-  next.ghosts = next.ghosts.map((ghost) => shiftPointRow(ghost, index, 1));
+  mapCollectibles(next, (point) => shiftPointRow(point, index, 1));
   next.oneWays = shiftOneWaysRow(next.oneWays, index, 1);
   openInsertSeamRow(next, index);
   sealBorder(next);
@@ -341,21 +333,8 @@ export function deleteColumn(maze: Maze, index: number): Maze {
   next.tiles = next.tiles
     .filter((tile) => tile.c !== index)
     .map((tile) => shiftTileCol(tile, index, -1));
-  next.hearts = next.hearts
-    .filter((heart) => heart.c !== index)
-    .map((heart) => shiftPointCol(heart, index, -1));
-  next.coins = next.coins
-    .filter((coin) => coin.c !== index)
-    .map((coin) => shiftPointCol(coin, index, -1));
-  next.stars = next.stars
-    .filter((star) => star.c !== index)
-    .map((star) => shiftPointCol(star, index, -1));
-  next.wings = next.wings
-    .filter((wing) => wing.c !== index)
-    .map((wing) => shiftPointCol(wing, index, -1));
-  next.ghosts = next.ghosts
-    .filter((ghost) => ghost.c !== index)
-    .map((ghost) => shiftPointCol(ghost, index, -1));
+  filterCollectibles(next, (point) => point.c !== index);
+  mapCollectibles(next, (point) => shiftPointCol(point, index, -1));
   next.oneWays = shiftOneWaysCol(next.oneWays, index, -1);
   if (lostStart) next.start = spareAfterDelete(next, [next.goal, next.hatch]);
   if (lostGoal) next.goal = spareAfterDelete(next, [next.start, next.hatch]);
@@ -386,21 +365,8 @@ export function deleteRow(maze: Maze, index: number): Maze {
   next.tiles = next.tiles
     .filter((tile) => tile.r !== index)
     .map((tile) => shiftTileRow(tile, index, -1));
-  next.hearts = next.hearts
-    .filter((heart) => heart.r !== index)
-    .map((heart) => shiftPointRow(heart, index, -1));
-  next.coins = next.coins
-    .filter((coin) => coin.r !== index)
-    .map((coin) => shiftPointRow(coin, index, -1));
-  next.stars = next.stars
-    .filter((star) => star.r !== index)
-    .map((star) => shiftPointRow(star, index, -1));
-  next.wings = next.wings
-    .filter((wing) => wing.r !== index)
-    .map((wing) => shiftPointRow(wing, index, -1));
-  next.ghosts = next.ghosts
-    .filter((ghost) => ghost.r !== index)
-    .map((ghost) => shiftPointRow(ghost, index, -1));
+  filterCollectibles(next, (point) => point.r !== index);
+  mapCollectibles(next, (point) => shiftPointRow(point, index, -1));
   next.oneWays = shiftOneWaysRow(next.oneWays, index, -1);
   if (lostStart) next.start = spareAfterDelete(next, [next.goal, next.hatch]);
   if (lostGoal) next.goal = spareAfterDelete(next, [next.start, next.hatch]);
@@ -449,11 +415,7 @@ export function moveColumn(maze: Maze, from: number, to: number): Maze {
   next.hatch = maze.hatch ? { c: mapC(maze.hatch.c), r: maze.hatch.r } : null;
   next.holes = maze.holes.map((hole) => ({ c: mapC(hole.c), r: hole.r }));
   next.tiles = maze.tiles.map((tile) => remapTileCol(tile, mapC));
-  next.hearts = maze.hearts.map((heart) => ({ c: mapC(heart.c), r: heart.r }));
-  next.coins = maze.coins.map((coin) => ({ c: mapC(coin.c), r: coin.r }));
-  next.stars = maze.stars.map((star) => ({ c: mapC(star.c), r: star.r }));
-  next.wings = maze.wings.map((wing) => ({ c: mapC(wing.c), r: wing.r }));
-  next.ghosts = maze.ghosts.map((ghost) => ({ c: mapC(ghost.c), r: ghost.r }));
+  mapCollectibles(next, (point) => ({ c: mapC(point.c), r: point.r }));
   next.oneWays = remapOneWaysCol(maze.oneWays, mapC);
   sealBorder(next);
   scrubSwitchWalls(next);
@@ -496,11 +458,7 @@ export function moveRow(maze: Maze, from: number, to: number): Maze {
   next.hatch = maze.hatch ? { c: maze.hatch.c, r: mapR(maze.hatch.r) } : null;
   next.holes = maze.holes.map((hole) => ({ c: hole.c, r: mapR(hole.r) }));
   next.tiles = maze.tiles.map((tile) => remapTileRow(tile, mapR));
-  next.hearts = maze.hearts.map((heart) => ({ c: heart.c, r: mapR(heart.r) }));
-  next.coins = maze.coins.map((coin) => ({ c: coin.c, r: mapR(coin.r) }));
-  next.stars = maze.stars.map((star) => ({ c: star.c, r: mapR(star.r) }));
-  next.wings = maze.wings.map((wing) => ({ c: wing.c, r: mapR(wing.r) }));
-  next.ghosts = maze.ghosts.map((ghost) => ({ c: ghost.c, r: mapR(ghost.r) }));
+  mapCollectibles(next, (point) => ({ c: point.c, r: mapR(point.r) }));
   next.oneWays = remapOneWaysRow(maze.oneWays, mapR);
   sealBorder(next);
   scrubSwitchWalls(next);
@@ -513,11 +471,7 @@ export function clearInterior(maze: Maze): void {
   sealBorder(maze);
   maze.holes = [];
   maze.tiles = [];
-  maze.hearts = [];
-  maze.coins = [];
-  maze.stars = [];
-  maze.wings = [];
-  maze.ghosts = [];
+  clearAllCollectibles(maze);
   maze.oneWays = [];
 }
 
@@ -534,11 +488,7 @@ export function emptyFloor(
       walls: [[0]],
       holes: [],
       tiles: [],
-      hearts: [],
-      coins: [],
-      stars: [],
-      wings: [],
-      ghosts: [],
+      ...emptyCollectibles(),
       oneWays: [],
       start: { c: start.c, r: start.r },
       goal: { c: start.c, r: start.r },
@@ -605,115 +555,90 @@ export function clearFloor(maze: Maze, cell: GridPoint): void {
 }
 
 export function hasHeart(maze: Maze, cell: GridPoint): boolean {
-  return maze.hearts.some((heart) => same(heart, cell));
+  return hasCollectible(maze, "heart", cell);
 }
 
 export function hasCoin(maze: Maze, cell: GridPoint): boolean {
-  return maze.coins.some((coin) => same(coin, cell));
+  return hasCollectible(maze, "coin", cell);
 }
 
 export function hasStar(maze: Maze, cell: GridPoint): boolean {
-  return maze.stars.some((star) => same(star, cell));
+  return hasCollectible(maze, "star", cell);
 }
 
 export function hasWings(maze: Maze, cell: GridPoint): boolean {
-  return maze.wings.some((wing) => same(wing, cell));
+  return hasCollectible(maze, "wings", cell);
 }
 
 export function hasGhost(maze: Maze, cell: GridPoint): boolean {
-  return maze.ghosts.some((ghost) => same(ghost, cell));
+  return hasCollectible(maze, "ghost", cell);
 }
 
-function clearOtherCollectibles(
+/** Toggle or set any collectible/power-up overlay on a walkable cell. */
+export function setCollectible(
   maze: Maze,
+  kind: CollectibleKind,
   cell: GridPoint,
-  keep: "heart" | "coin" | "star" | "wings" | "ghost",
+  on = true,
 ): void {
-  if (keep !== "heart") maze.hearts = maze.hearts.filter((heart) => !same(heart, cell));
-  if (keep !== "coin") maze.coins = maze.coins.filter((coin) => !same(coin, cell));
-  if (keep !== "star") maze.stars = maze.stars.filter((star) => !same(star, cell));
-  if (keep !== "wings") maze.wings = maze.wings.filter((wing) => !same(wing, cell));
-  if (keep !== "ghost") maze.ghosts = maze.ghosts.filter((ghost) => !same(ghost, cell));
+  if (!collectibleOk(maze, cell)) return;
+  clearCellCollectibles(maze, cell, kind);
+  const list = collectibleList(maze, kind);
+  if (!on) {
+    setCollectibleList(maze, kind, list.filter((item) => !same(item, cell)));
+    return;
+  }
+  if (!hasCollectible(maze, kind, cell)) list.push({ c: cell.c, r: cell.r });
+}
+
+/** Toggle any collectible/power-up overlay on a walkable cell. */
+export function toggleCollectible(maze: Maze, kind: CollectibleKind, cell: GridPoint): void {
+  setCollectible(maze, kind, cell, !hasCollectible(maze, kind, cell));
 }
 
 /** Toggle or set a heart overlay on a walkable cell. */
 export function setHeart(maze: Maze, cell: GridPoint, on = true): void {
-  if (!collectibleOk(maze, cell)) return;
-  clearOtherCollectibles(maze, cell, "heart");
-  if (!on) {
-    maze.hearts = maze.hearts.filter((heart) => !same(heart, cell));
-    return;
-  }
-  if (!hasHeart(maze, cell)) maze.hearts.push({ c: cell.c, r: cell.r });
+  setCollectible(maze, "heart", cell, on);
 }
 
 /** Toggle or set a coin overlay on a walkable cell. */
 export function setCoin(maze: Maze, cell: GridPoint, on = true): void {
-  if (!collectibleOk(maze, cell)) return;
-  clearOtherCollectibles(maze, cell, "coin");
-  if (!on) {
-    maze.coins = maze.coins.filter((coin) => !same(coin, cell));
-    return;
-  }
-  if (!hasCoin(maze, cell)) maze.coins.push({ c: cell.c, r: cell.r });
+  setCollectible(maze, "coin", cell, on);
 }
 
 /** Toggle or set a star power-up overlay on a walkable cell. */
 export function setStar(maze: Maze, cell: GridPoint, on = true): void {
-  if (!collectibleOk(maze, cell)) return;
-  clearOtherCollectibles(maze, cell, "star");
-  if (!on) {
-    maze.stars = maze.stars.filter((star) => !same(star, cell));
-    return;
-  }
-  if (!hasStar(maze, cell)) maze.stars.push({ c: cell.c, r: cell.r });
+  setCollectible(maze, "star", cell, on);
 }
 
 /** Toggle or set a wings power-up overlay on a walkable cell. */
 export function setWings(maze: Maze, cell: GridPoint, on = true): void {
-  if (!collectibleOk(maze, cell)) return;
-  clearOtherCollectibles(maze, cell, "wings");
-  if (!on) {
-    maze.wings = maze.wings.filter((wing) => !same(wing, cell));
-    return;
-  }
-  if (!hasWings(maze, cell)) maze.wings.push({ c: cell.c, r: cell.r });
+  setCollectible(maze, "wings", cell, on);
 }
 
 /** Toggle or set a ghost power-up overlay on a walkable cell. */
 export function setGhost(maze: Maze, cell: GridPoint, on = true): void {
-  if (!collectibleOk(maze, cell)) return;
-  clearOtherCollectibles(maze, cell, "ghost");
-  if (!on) {
-    maze.ghosts = maze.ghosts.filter((ghost) => !same(ghost, cell));
-    return;
-  }
-  if (!hasGhost(maze, cell)) maze.ghosts.push({ c: cell.c, r: cell.r });
+  setCollectible(maze, "ghost", cell, on);
 }
 
 export function toggleHeart(maze: Maze, cell: GridPoint): void {
-  if (hasHeart(maze, cell)) setHeart(maze, cell, false);
-  else setHeart(maze, cell, true);
+  toggleCollectible(maze, "heart", cell);
 }
 
 export function toggleCoin(maze: Maze, cell: GridPoint): void {
-  if (hasCoin(maze, cell)) setCoin(maze, cell, false);
-  else setCoin(maze, cell, true);
+  toggleCollectible(maze, "coin", cell);
 }
 
 export function toggleStar(maze: Maze, cell: GridPoint): void {
-  if (hasStar(maze, cell)) setStar(maze, cell, false);
-  else setStar(maze, cell, true);
+  toggleCollectible(maze, "star", cell);
 }
 
 export function toggleWings(maze: Maze, cell: GridPoint): void {
-  if (hasWings(maze, cell)) setWings(maze, cell, false);
-  else setWings(maze, cell, true);
+  toggleCollectible(maze, "wings", cell);
 }
 
 export function toggleGhost(maze: Maze, cell: GridPoint): void {
-  if (hasGhost(maze, cell)) setGhost(maze, cell, false);
-  else setGhost(maze, cell, true);
+  toggleCollectible(maze, "ghost", cell);
 }
 
 export function oneWayAt(maze: Maze, wall: WallRef): OneWay | undefined {
@@ -864,11 +789,8 @@ export function liftAt(
   if (maze.holes.some((hole) => same(hole, cell))) return { kind: "pit" };
   const tile = tileAt(maze, cell.c, cell.r);
   if (tile?.kind === "block") return { kind: "block" };
-  if (hasHeart(maze, cell)) return { kind: "heart" };
-  if (hasCoin(maze, cell)) return { kind: "coin" };
-  if (hasStar(maze, cell)) return { kind: "star" };
-  if (hasWings(maze, cell)) return { kind: "wings" };
-  if (hasGhost(maze, cell)) return { kind: "ghost" };
+  const pickup = collectibleAt(maze, cell);
+  if (pickup) return { kind: pickup };
   if (!tile) return null;
   if (tile.kind === "boost") return { kind: "boost", dir: tile.dir };
   if (tile.kind === "warp") return { kind: "warp", pair: tile.pair };
@@ -884,8 +806,7 @@ export function canDropLifted(maze: Maze, from: GridPoint, to: GridPoint, lift: 
   if (same(from, to)) return true;
   if (lift.kind === "start") return !same(to, maze.goal) && !(maze.hatch && same(to, maze.hatch));
   if (lift.kind === "goal") return !same(to, maze.start) && !(maze.hatch && same(to, maze.hatch));
-  if (lift.kind === "heart" || lift.kind === "coin" || lift.kind === "star"
-    || lift.kind === "wings" || lift.kind === "ghost") {
+  if (isCollectibleKind(lift.kind)) {
     return collectibleOk(maze, to);
   }
   return !same(to, maze.start) && !same(to, maze.goal) && !(maze.hatch && same(to, maze.hatch));
@@ -901,29 +822,9 @@ export function moveLifted(maze: Maze, from: GridPoint, to: GridPoint, lift: Lif
   if (lift.kind === "start") return placeStart(maze, to);
   if (lift.kind === "goal") return placeGoal(maze, to);
 
-  if (lift.kind === "heart") {
+  if (isCollectibleKind(lift.kind)) {
     clearCollectibles(maze, from);
-    setHeart(maze, to, true);
-    return true;
-  }
-  if (lift.kind === "coin") {
-    clearCollectibles(maze, from);
-    setCoin(maze, to, true);
-    return true;
-  }
-  if (lift.kind === "star") {
-    clearCollectibles(maze, from);
-    setStar(maze, to, true);
-    return true;
-  }
-  if (lift.kind === "wings") {
-    clearCollectibles(maze, from);
-    setWings(maze, to, true);
-    return true;
-  }
-  if (lift.kind === "ghost") {
-    clearCollectibles(maze, from);
-    setGhost(maze, to, true);
+    setCollectible(maze, lift.kind, to, true);
     return true;
   }
 
@@ -935,7 +836,9 @@ export function moveLifted(maze: Maze, from: GridPoint, to: GridPoint, lift: Lif
   else if (lift.kind === "ice") maze.tiles.push({ kind: "ice", c: to.c, r: to.r });
   else if (lift.kind === "crumble") maze.tiles.push({ kind: "crumble", c: to.c, r: to.r });
   else if (lift.kind === "block") maze.tiles.push({ kind: "block", c: to.c, r: to.r });
-  else maze.tiles.push({ kind: "switch", c: to.c, r: to.r, tone: lift.tone, wall: lift.wall });
+  else if (lift.kind === "switch") {
+    maze.tiles.push({ kind: "switch", c: to.c, r: to.r, tone: lift.tone, wall: lift.wall });
+  }
   return true;
 }
 
@@ -944,11 +847,7 @@ function liftStillAt(maze: Maze, cell: GridPoint, lift: LiftedTile): boolean {
   if (lift.kind === "goal") return same(cell, maze.goal);
   if (lift.kind === "hatch") return !!maze.hatch && same(cell, maze.hatch);
   if (lift.kind === "pit") return maze.holes.some((hole) => same(hole, cell));
-  if (lift.kind === "heart") return hasHeart(maze, cell);
-  if (lift.kind === "coin") return hasCoin(maze, cell);
-  if (lift.kind === "star") return hasStar(maze, cell);
-  if (lift.kind === "wings") return hasWings(maze, cell);
-  if (lift.kind === "ghost") return hasGhost(maze, cell);
+  if (isCollectibleKind(lift.kind)) return hasCollectible(maze, lift.kind, cell);
   const tile = tileAt(maze, cell.c, cell.r);
   if (!tile || tile.kind !== lift.kind) return false;
   if (lift.kind === "boost") return tile.kind === "boost" && tile.dir === lift.dir;
@@ -1078,11 +977,7 @@ function clearTile(maze: Maze, cell: GridPoint): void {
 }
 
 function clearCollectibles(maze: Maze, cell: GridPoint): void {
-  maze.hearts = maze.hearts.filter((heart) => !same(heart, cell));
-  maze.coins = maze.coins.filter((coin) => !same(coin, cell));
-  maze.stars = maze.stars.filter((star) => !same(star, cell));
-  maze.wings = maze.wings.filter((wing) => !same(wing, cell));
-  maze.ghosts = maze.ghosts.filter((ghost) => !same(ghost, cell));
+  clearCellCollectibles(maze, cell);
 }
 
 function collectibleOk(maze: Maze, cell: GridPoint): boolean {
@@ -1093,28 +988,7 @@ function collectibleOk(maze: Maze, cell: GridPoint): boolean {
 }
 
 function scrubCollectibles(maze: Maze): void {
-  maze.hearts = maze.hearts.filter((heart) => collectibleOk(maze, heart));
-  maze.coins = maze.coins.filter(
-    (coin) => collectibleOk(maze, coin) && !hasHeart(maze, coin),
-  );
-  maze.stars = maze.stars.filter(
-    (star) => collectibleOk(maze, star) && !hasHeart(maze, star) && !hasCoin(maze, star),
-  );
-  maze.wings = maze.wings.filter(
-    (wing) =>
-      collectibleOk(maze, wing)
-      && !hasHeart(maze, wing)
-      && !hasCoin(maze, wing)
-      && !hasStar(maze, wing),
-  );
-  maze.ghosts = maze.ghosts.filter(
-    (ghost) =>
-      collectibleOk(maze, ghost)
-      && !hasHeart(maze, ghost)
-      && !hasCoin(maze, ghost)
-      && !hasStar(maze, ghost)
-      && !hasWings(maze, ghost),
-  );
+  scrubCollectibleLists(maze, (point) => collectibleOk(maze, point));
 }
 
 function paintable(maze: Maze, cell: GridPoint): boolean {

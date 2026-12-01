@@ -89,6 +89,7 @@ export class PlayHud {
     if (this.suppressPlayChrome === on) return;
     this.suppressPlayChrome = on;
     this.syncOverlayVisibility();
+    this.ctx.dirty = true;
   }
 
   /** Comic collect shout — same Arial Black plates as the timer. */
@@ -104,8 +105,10 @@ export class PlayHud {
     this.syncOverlayVisibility();
     if (on) {
       ctx.layoutDirty = true;
+      ctx.dirty = true;
       this.paint(true);
     } else {
+      ctx.dirty = false;
       this.fx.clear();
       this.renderer.clear();
     }
@@ -121,6 +124,7 @@ export class PlayHud {
     this.startGate.setGate(gate);
     this.syncOverlayVisibility();
     ctx.layoutDirty = true;
+    ctx.dirty = true;
     if (ctx.shown) this.paint(true);
     if (open && ctx.shown) this.startGate.applyIntro(0);
   }
@@ -135,6 +139,7 @@ export class PlayHud {
     this.result.setResult(kind);
     this.syncOverlayVisibility();
     ctx.layoutDirty = true;
+    ctx.dirty = true;
     if (ctx.shown) this.paint(true);
     if (open && ctx.shown) this.result.applyIntro(0);
   }
@@ -145,6 +150,7 @@ export class PlayHud {
     if (open === this.home.open) {
       if (open) {
         ctx.layoutDirty = true;
+        ctx.dirty = true;
         if (ctx.shown) this.paint(true);
       }
       return;
@@ -154,6 +160,7 @@ export class PlayHud {
     this.home.setOpenState(open);
     this.syncOverlayVisibility();
     ctx.layoutDirty = true;
+    ctx.dirty = true;
     if (ctx.shown) this.paint(true);
     if (open && ctx.shown && this.home.intro) this.home.applyIntro(0);
   }
@@ -162,6 +169,7 @@ export class PlayHud {
   setHomeMenuMode(mode: PlayHudHomeMenuMode): void {
     if (!this.home.setMode(mode)) return;
     this.ctx.layoutDirty = true;
+    this.ctx.dirty = true;
     if (this.ctx.shown) this.paint(true);
   }
 
@@ -261,17 +269,26 @@ export class PlayHud {
     this.fitCamera();
     if (lookChanged) this.applyLookFilters();
     if (sizeChanged || scaleChanged || lookChanged) ctx.layoutDirty = true;
+    ctx.dirty = true;
     if (ctx.shown) this.paint(true);
   }
 
   update(dt: number, reduceMotion: boolean): void {
     if (!this.ctx.shown) return;
-    this.stats.tick(dt, reduceMotion, !this.startGate.open && !this.result.open);
+    const spinStats = !this.startGate.open && !this.result.open && !this.home.open;
+    this.stats.tick(dt, reduceMotion, spinStats);
     this.startGate.tick(dt, reduceMotion);
     this.result.tick(dt, reduceMotion);
     this.home.tick(dt, reduceMotion);
     this.fx.tick(dt, reduceMotion);
-    this.paint(false);
+    const animating =
+      this.stats.isAnimating(reduceMotion, spinStats)
+      || (this.startGate.layer.visible && this.startGate.isAnimating(reduceMotion))
+      || (this.result.layer.visible && this.result.isAnimating(reduceMotion))
+      || (this.home.layer.visible && this.home.isAnimating(reduceMotion))
+      || this.fx.isAnimating();
+    const needsPaint = this.ctx.layoutDirty || this.ctx.dirty || animating;
+    if (needsPaint) this.paint(false);
   }
 
   private syncOverlayVisibility(): void {
@@ -322,5 +339,6 @@ export class PlayHud {
       ctx.layoutDirty = false;
     }
     this.renderer.render(this.scene, this.camera);
+    ctx.dirty = false;
   }
 }

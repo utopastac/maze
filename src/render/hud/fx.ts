@@ -103,6 +103,7 @@ export class HudFx {
       age: 0,
       baseY,
     });
+    ctx.dirty = true;
   }
 
   /** Match shout glyph filtering to the current look. */
@@ -116,14 +117,21 @@ export class HudFx {
     }
   }
 
+  isAnimating(): boolean {
+    return this.shouts.length > 0 || this.shards.length > 0 || this.centerBurst !== null;
+  }
+
   tick(dt: number, reduceMotion: boolean): void {
+    if (!this.isAnimating()) return;
     this.tickShouts(dt, reduceMotion);
     this.tickCenterBurst(dt, reduceMotion);
     this.tickShards(dt, reduceMotion);
+    this.ctx.dirty = true;
   }
 
   /** Drop every live shout, shard, and center burst. */
   clear(): void {
+    if (this.isAnimating()) this.ctx.dirty = true;
     this.clearShouts();
     this.clearShards();
   }
@@ -148,6 +156,7 @@ export class HudFx {
     root.rotation.y = 0.18;
     this.shatterLayer.add(root);
     this.centerBurst = { root, age: 0, size, x, y, z, fromY, shattered: false };
+    ctx.dirty = true;
   }
 
   /** Shatter one play-HUD heart icon and hide it. */
@@ -155,6 +164,7 @@ export class HudFx {
     if (!icon || !icon.visible) return;
     this.burstHeartIcon(icon, 11, SHATTER_LIFE, false);
     icon.visible = false;
+    this.ctx.dirty = true;
   }
 
   /** Spawn heart shards at an icon's world position (icon stays as-is). */
@@ -293,6 +303,7 @@ export class HudFx {
         life: life * (0.75 + Math.random() * 0.35),
       });
     }
+    if (count > 0) this.ctx.dirty = true;
   }
 
   private tickCenterBurst(dt: number, reduceMotion: boolean): void {

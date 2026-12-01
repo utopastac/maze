@@ -28,7 +28,12 @@ import {
   routeHash,
   type AppRoute,
 } from "../core/route.ts";
-import { initPhysics, Simulation, type Pose } from "../core/simulation.ts";
+import type { Pose, Simulation } from "../core/simulation.ts";
+import {
+  getLoadedSimulation,
+  loadSimulation,
+  preloadSimulation,
+} from "../core/simulationLoader.ts";
 import { TiltController } from "../core/tilt.ts";
 import { applyRendererLook, createRenderer } from "../render/createRenderer.ts";
 import { MazeWorld, type EnterPlayKind } from "../render/MazeWorld.ts";
@@ -37,7 +42,7 @@ import { loadTileTextures } from "../render/tileTextures.ts";
 import { cloneMaze } from "../core/maze.ts";
 import { saveLevel } from "../core/savedLevels.ts";
 import { DEFAULT_FLOOR_THEME, parseFloorTheme } from "../core/theme.ts";
-import { LevelEditor, type EditorMode } from "../ui/editor.ts";
+import { LazyLevelEditor, type EditorController, type EditorMode } from "../ui/lazyEditor.ts";
 import { Home } from "../ui/home.ts";
 import { Hud } from "../ui/hud.ts";
 import { LevelSelect } from "../ui/levelSelect.ts";
@@ -88,7 +93,7 @@ export class App {
   private readonly home: Home;
   private readonly intro: TowerIntro;
   private readonly panel: SettingsPanel;
-  private readonly editor: LevelEditor;
+  private readonly editor: EditorController;
   private readonly picker: LevelSelect;
   private readonly library: SavedLevelsPanel;
   private readonly toast: Toast;
@@ -143,6 +148,9 @@ export class App {
   /** Close the gallery back to the title screen instead of remounting a maze. */
   private winsFromHome = false;
   private seed = FIRST_SEED;
+  private worldDirty = true;
+  private runToken = 0;
+  private lastHudTenth = -1;
   private readonly reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   constructor(
@@ -182,9 +190,10 @@ export class App {
       this.panel.refresh();
       this.hud.setKeybinds(this.settings.keybinds);
       this.hud.setHeld(this.input.keys);
+      this.worldDirty = true;
       this.resize();
     });
-    this.editor = new LevelEditor(editor, {
+    this.editor = new LazyLevelEditor(editor, {
       onPlay: (tower) => this.playEdited(tower),
       onClose: () => this.finishEditing(),
       onShare: async (tower) => {
@@ -272,7 +281,10 @@ export class App {
         closeWinGallery: (remount) => this.closeWinGallery(remount),
         releaseInput: () => this.input.releaseAll(),
         stopRunning: () => { this.running = false; },
-        restCamera: () => this.view?.restCamera(),
+        restCamera: () => {
+          this.view?.restCamera();
+          this.worldDirty = true;
+        },
         isHomeBackdrop: () => this.view?.isHomeBackdrop() ?? false,
         shouldLeaveHomeBackdrop: () => (
           this.route.kind !== "home"
@@ -299,6 +311,7 @@ export class App {
           if (this.canPause()) this.openPause();
         },
         finishEditingExtras: (returnHome) => {
+          this.worldDirty = true;
           if (returnHome && this.route.kind === "create") {
             this.goHome();
             return;
@@ -324,12 +337,15 @@ export class App {
   }
 
   async start(): Promise<void> {
-    await initPhysics();
-    await loadTileTextures();
+    const route = parseRoute(location.hash);
+    if (!isMenuScreen(route)) {
+      await Promise.all([loadSimulation(), loadTileTextures()]);
+    } else {
+      await loadTileTextures();
+    }
     this.renderer = createRenderer(this.canvas);
     this.view = new MazeWorld();
     this.view.useSettings(this.settings);
-    const route = parseRoute(location.hash);
     if (route.kind === "level") {
       const shared = levelFromHash(location.hash);
       if (shared) {
@@ -348,6 +364,7 @@ export class App {
     this.view.warmBurstEffects(this.renderer);
     this.last = performance.now();
     requestAnimationFrame(this.frame);
+    if (isMenuScreen(route)) preloadSimulation();
   }
 
   private get route(): AppRoute {
@@ -477,8 +494,11 @@ export class App {
     this.hud.setPauseAvailable(false);
     this.sim?.dispose();
     this.sim = null;
+    this.runToken += 1;
+    this.lastHudTenth = -1;
     this.tower = null;
     this.phase = "play";
+    this.worldDirty = true;
     this.canvas.style.cursor = "";
     if (!this.home.isOpen()) this.view?.leaveHomeBackdrop();
   }
@@ -570,14 +590,18 @@ export class App {
       this.lives = Math.min(MAX_HEARTS_CAP, max);
     }
     this.coinsMax = this.tower ? coinTotal(this.tower) : layout.floors.reduce((n, f) => n + f.coins.length, 0);
-    this.sim = new Simulation(layout, this.settings);
+    const runToken = ++this.runToken;
+    const SimClass = getLoadedSimulation();
+    this.sim = SimClass ? new SimClass(layout, this.settings) : null;
     view.setTower(layout, { fromEnterPlay: Boolean(this.enteringPlay) });
     this.phase = "play";
     this.seconds = 0;
     this.drops = 0;
+    this.lastHudTenth = -1;
     this.running = false;
     this.awaitingStart = true;
     this.browsingWins = false;
+    this.worldDirty = true;
     this.tilt.snap();
     this.overlay.hide();
     this.playHud.setResult(null);
@@ -601,7 +625,19 @@ export class App {
       this.playHud.setSuppressPlayChrome(false);
       this.syncStartGate();
     }
-    view.update(0, this.sim.pose());
+    if (this.sim) {
+      view.update(0, this.sim.pose());
+    } else {
+      view.update(0, GALLERY_POSE);
+      void loadSimulation().then((LoadedSim) => {
+        if (this.runToken !== runToken || !this.view) return;
+        this.sim = new LoadedSim(layout, this.settings);
+        if (!this.awaitingStart && this.phase === "play") this.sim.resetBall(false);
+        else if (this.awaitingStart || this.enteringPlay) this.sim.hold();
+        this.view.update(0, this.sim.pose());
+        this.worldDirty = true;
+      });
+    }
   }
 
   private syncStartGate(): void {
@@ -643,6 +679,10 @@ export class App {
     const view = this.view;
     const enter = this.enteringPlay;
     if (!view || !enter || !view.enterPlayNeedsSwap()) return;
+    if (!getLoadedSimulation()) {
+      preloadSimulation();
+      return;
+    }
     if (enter.kind === "tower") {
       if (!this.session.campaign) return;
       const saved = enter.save;
@@ -936,13 +976,17 @@ export class App {
 
     const sim = this.sim;
     if (!sim || !view || !renderer) {
+      this.playHud.update(dt, this.reduceMotion);
       requestAnimationFrame(this.frame);
       return;
     }
 
     if (this.editor.isOpen() || this.pause.isOpen()) {
-      view.update(now / 1000, sim.pose());
-      renderer.render(view.scene, view.camera);
+      if (this.worldDirty) {
+        view.update(now / 1000, sim.pose());
+        renderer.render(view.scene, view.camera);
+        this.worldDirty = false;
+      }
       this.playHud.update(dt, this.reduceMotion);
       requestAnimationFrame(this.frame);
       return;
@@ -1019,12 +1063,14 @@ export class App {
 
     if (this.running && this.phase !== "won" && this.phase !== "lost") this.seconds += dt;
     this.hud.setStats(this.seconds, this.drops);
-    this.syncPlayHud();
+    const hudTenth = Math.floor(Math.max(0, this.seconds) * 10);
+    if (hudTenth !== this.lastHudTenth) this.syncPlayHud();
     const tiltLimit = Math.max(this.settings.tiltRad, 0.001);
     this.hud.setTilt(this.tilt.roll / tiltLimit, this.tilt.pitch / tiltLimit);
 
     view.update(now / 1000, pose);
     renderer.render(view.scene, view.camera);
+    this.worldDirty = true;
     this.playHud.update(dt, this.reduceMotion);
     requestAnimationFrame(this.frame);
   };
@@ -1054,6 +1100,7 @@ export class App {
       this.view?.resize(width, height);
     }
     if (renderer) applyRendererLook(renderer, this.settings.normalLook);
+    this.worldDirty = true;
     this.playHud.resize(width, height, this.settings.values.uiPixels, this.settings.normalLook);
   }
 
@@ -1167,6 +1214,7 @@ export class App {
   }
 
   private syncPlayHud(opts: { pulseLives?: boolean; pulseCoins?: boolean } = {}): void {
+    this.lastHudTenth = Math.floor(Math.max(0, this.seconds) * 10);
     const floorText = this.mode === "campaign"
       ? `FLOOR ${this.floorAt}/${CAMPAIGN_FLOORS}`
       : this.floorCaption;
@@ -1293,6 +1341,7 @@ export class App {
   private freezeForPause(): void {
     this.input.releaseAll();
     this.running = false;
+    this.worldDirty = true;
     this.tilt.level();
     this.tilt.snap();
     this.hud.hideHint();

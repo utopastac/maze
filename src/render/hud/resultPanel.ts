@@ -51,18 +51,28 @@ export class ResultPanel {
 
   /** Open a win/loss stack (restarts the intro) or close with `null`. */
   setResult(kind: PlayHudResult | null): void {
+    const wasOpen = this.kind !== null;
     this.kind = kind;
     if (kind) {
       this.introT = 0;
+      this.ctx.dirty = true;
     } else {
       this.hits = [];
       this.introT = 1;
       this.resetIntroScales();
+      if (wasOpen) this.ctx.dirty = true;
     }
   }
 
   applyLook(soft: boolean): void {
     this.titlePlate?.setSoft(soft);
+  }
+
+  isAnimating(reduceMotion: boolean): boolean {
+    if (!this.kind) return false;
+    if (this.introT < 1) return true;
+    if (reduceMotion) return false;
+    return this.btnRow.visible;
   }
 
   tick(dt: number, reduceMotion: boolean): void {
@@ -72,8 +82,19 @@ export class ResultPanel {
         ? 1
         : Math.min(1, this.introT + dt / RESULT_INTRO_SECS);
       this.applyIntro(this.introT);
+      this.ctx.dirty = true;
     }
-    if (reduceMotion || this.introT < 1) return;
+    if (this.introT < 1) return;
+    if (reduceMotion) {
+      if (this.btnRow.visible && typeof this.btnRow.userData.baseY === "number") {
+        const baseY = this.btnRow.userData.baseY;
+        if (this.btnRow.position.y !== baseY) {
+          this.btnRow.position.y = baseY;
+          this.ctx.dirty = true;
+        }
+      }
+      return;
+    }
     if (this.btnRow.visible) {
       const bob = Math.sin(performance.now() * 0.0032) * this.ctx.designScale() * 1.2;
       this.btnRow.position.y = (this.btnRow.userData.baseY as number ?? 0) + bob;

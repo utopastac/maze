@@ -17,6 +17,8 @@ export class LevelSelect {
   private readonly metaEl: HTMLElement;
   private readonly grid: HTMLElement;
   private open = false;
+  private cachedSeed: number | null = null;
+  private cachedFloorCount = 0;
 
   constructor(root: HTMLElement, callbacks: LevelSelectCallbacks) {
     this.root = root;
@@ -66,42 +68,47 @@ export class LevelSelect {
     if (close) {
       close.setAttribute("aria-label", practice ? "Close practice" : "Close level select");
     }
-    this.grid.replaceChildren();
-    for (let index = 0; index < campaign.floors.length; index += 1) {
-      const floor = campaign.floors[index];
-      if (!floor) continue;
-      const maze = floor.maze;
-      const theme = parseFloorTheme(maze.theme);
-      const authored = !!AUTHORED_FLOORS[index];
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = styles.option;
-      button.setAttribute(
-        "aria-label",
-        `Floor ${index + 1}, ${maze.cols} by ${maze.rows}, ${FLOOR_THEME_META[theme].label}`,
-      );
-      const thumb = document.createElement("div");
-      thumb.className = styles.thumb;
-      thumb.append(renderMazeThumbnail(maze));
-      const label = document.createElement("div");
-      label.className = styles.label;
-      label.innerHTML = `
+    if (this.cachedSeed !== campaign.seed || this.cachedFloorCount !== campaign.floors.length) {
+      const fragment = document.createDocumentFragment();
+      for (let index = 0; index < campaign.floors.length; index += 1) {
+        const floor = campaign.floors[index];
+        if (!floor) continue;
+        const maze = floor.maze;
+        const theme = parseFloorTheme(maze.theme);
+        const authored = !!AUTHORED_FLOORS[index];
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = styles.option;
+        button.setAttribute(
+          "aria-label",
+          `Floor ${index + 1}, ${maze.cols} by ${maze.rows}, ${FLOOR_THEME_META[theme].label}`,
+        );
+        const thumb = document.createElement("div");
+        thumb.className = styles.thumb;
+        thumb.append(renderMazeThumbnail(maze));
+        const label = document.createElement("div");
+        label.className = styles.label;
+        label.innerHTML = `
         <div class="${styles.row}">
           <span class="${styles.floor}">Floor ${index + 1}</span>
           ${authored ? `<span class="${styles.badge}">Authored</span>` : ""}
         </div>
         <span class="${styles.detail}">${maze.cols}×${maze.rows} · ${FLOOR_THEME_META[theme].label}</span>
       `;
-      button.append(thumb, label);
-      button.addEventListener("click", () => this.callbacks.onPick(index));
-      this.grid.append(button);
+        button.append(thumb, label);
+        button.addEventListener("click", () => this.callbacks.onPick(index));
+        fragment.append(button);
+      }
+      this.grid.replaceChildren(fragment);
+      this.grid.scrollTop = 0;
+      this.cachedSeed = campaign.seed;
+      this.cachedFloorCount = campaign.floors.length;
     }
     playEnter(this.root);
   }
 
   hide(): void {
     this.open = false;
-    this.grid.replaceChildren();
     playExit(this.root);
   }
 

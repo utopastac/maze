@@ -20,6 +20,12 @@ type VoidBlob = {
   amp: number;
 };
 
+const IS_LITTLE_ENDIAN = (() => {
+  const buffer = new ArrayBuffer(4);
+  new DataView(buffer).setUint32(0, 0x0a0b0c0d, true);
+  return new Uint8Array(buffer)[0] === 0x0d;
+})();
+
 export class VoidSky {
   // 2× base so skyPixels 0.5 can paint at true half-block fineness.
   private static readonly WIDTH = 320;
@@ -28,16 +34,25 @@ export class VoidSky {
   private static readonly FLASH_RGB: [number, number, number] = [228, 238, 255];
 
   readonly texture: CanvasTexture;
+  readonly image: ImageData;
   private readonly canvas: HTMLCanvasElement;
-  private readonly ctx: CanvasRenderingContext2D;
-  private readonly image: ImageData;
+  private readonly ctx: CanvasRenderingContext2D | null;
+  private readonly pixels32: Uint32Array;
   private deep: [number, number, number] = [0, 0, 0];
   private readonly blobs: VoidBlob[];
+  private readonly blobX: Float32Array;
+  private readonly blobY: Float32Array;
+  private readonly blobInvR: Float32Array;
+  private readonly blobWeight: Float32Array;
+  private readonly blobR: Float32Array;
+  private readonly blobG: Float32Array;
+  private readonly blobB: Float32Array;
   private chunk = 4;
   private steps = 6;
   private themeId = "";
   private zoom = 1;
   private lastTime = Number.NaN;
+  private lastDeepCss = "";
   /** 0 = current theme, 1 = tropical beach blend (home free-enter). */
   private mood = 0;
   private moodDeep: [number, number, number] = [0, 0, 0];
@@ -51,9 +66,23 @@ export class VoidSky {
     this.canvas.width = VoidSky.WIDTH;
     this.canvas.height = VoidSky.HEIGHT;
     const ctx = this.canvas.getContext("2d");
-    if (!ctx) throw new Error("Void sky canvas unavailable");
     this.ctx = ctx;
-    this.image = ctx.createImageData(VoidSky.WIDTH, VoidSky.HEIGHT);
+    if (ctx) {
+      this.image = ctx.createImageData(VoidSky.WIDTH, VoidSky.HEIGHT);
+    } else if (typeof ImageData !== "undefined") {
+      this.image = new ImageData(VoidSky.WIDTH, VoidSky.HEIGHT);
+    } else {
+      this.image = {
+        data: new Uint8ClampedArray(VoidSky.WIDTH * VoidSky.HEIGHT * 4),
+        width: VoidSky.WIDTH,
+        height: VoidSky.HEIGHT,
+      } as ImageData;
+    }
+    this.pixels32 = new Uint32Array(
+      this.image.data.buffer,
+      this.image.data.byteOffset,
+      VoidSky.WIDTH * VoidSky.HEIGHT,
+    );
     this.blobs = [
       { x: 0.12, y: 0.18, r: 0.58, rgb: [0, 0, 0], weight: 1.15, phase: 0.2, speed: 0.28, amp: 0.11 },
       { x: 0.78, y: 0.12, r: 0.52, rgb: [0, 0, 0], weight: 1.05, phase: 1.1, speed: 0.22, amp: 0.1 },
@@ -63,6 +92,14 @@ export class VoidSky {
       { x: 0.42, y: 0.28, r: 0.42, rgb: [0, 0, 0], weight: 0.7, phase: 0.8, speed: 0.35, amp: 0.09 },
       { x: 0.5, y: 0.88, r: 0.5, rgb: [0, 0, 0], weight: 1.2, phase: 4.2, speed: 0.19, amp: 0.08 },
     ];
+    const blobCount = this.blobs.length;
+    this.blobX = new Float32Array(blobCount);
+    this.blobY = new Float32Array(blobCount);
+    this.blobInvR = new Float32Array(blobCount);
+    this.blobWeight = new Float32Array(blobCount);
+    this.blobR = new Float32Array(blobCount);
+    this.blobG = new Float32Array(blobCount);
+    this.blobB = new Float32Array(blobCount);
     this.texture = new CanvasTexture(this.canvas);
     this.texture.colorSpace = SRGBColorSpace;
     this.texture.magFilter = NearestFilter;
@@ -150,6 +187,8 @@ export class VoidSky {
     if (this.flash > 0.001) {
       deepHex = mixHex(deepHex, "#e4eeff", Math.min(1, this.flash * 0.9));
     }
+    if (deepHex === this.lastDeepCss) return;
+    this.lastDeepCss = deepHex;
     document.documentElement.style.setProperty("--maze-void-deep", deepHex);
   }
 
@@ -161,68 +200,112 @@ export class VoidSky {
     const block = Math.max(1, Math.round(this.chunk * 2));
     const cols = Math.ceil(width / block);
     const rows = Math.ceil(height / block);
-    const data = this.image.data;
     const mood = this.mood;
+    const hasMood = mood > 0.001;
     const flash = this.flash;
+    const hasFlash = flash > 0.001;
     const flashRgb = VoidSky.FLASH_RGB;
-    if (mood > 0.001) this.ensureMoodTheme();
-    const deepBase = mood > 0.001 ? lerpRgb(this.deep, this.moodDeep, mood) : this.deep;
-    const deep = flash > 0.001
-      ? lerpRgb(deepBase, flashRgb, Math.min(1, flash * 0.95))
-      : deepBase;
+    if (hasMood) this.ensureMoodTheme();
+
+    let deepR = hasMood ? this.deep[0] + (this.moodDeep[0] - this.deep[0]) * mood : this.deep[0];
+    let deepG = hasMood ? this.deep[1] + (this.moodDeep[1] - this.deep[1]) * mood : this.deep[1];
+    let deepB = hasMood ? this.deep[2] + (this.moodDeep[2] - this.deep[2]) * mood : this.deep[2];
+    if (hasFlash) {
+      const flashDeepT = Math.min(1, flash * 0.95);
+      deepR += (flashRgb[0] - deepR) * flashDeepT;
+      deepG += (flashRgb[1] - deepG) * flashDeepT;
+      deepB += (flashRgb[2] - deepB) * flashDeepT;
+    }
     // Lift the deep fill so a strike washes the whole dome, not just blobs.
     const deepWeight = 0.35 + Math.min(1, flash) * 0.55;
+    const baseR = deepR * deepWeight;
+    const baseG = deepG * deepWeight;
+    const baseB = deepB * deepWeight;
+
+    const blobCount = this.blobs.length;
+    const blobX = this.blobX;
+    const blobY = this.blobY;
+    const blobInvR = this.blobInvR;
+    const blobWeight = this.blobWeight;
+    const blobR = this.blobR;
+    const blobG = this.blobG;
+    const blobB = this.blobB;
+    const flashBlobT = hasFlash ? Math.min(1, flash * 0.8) : 0;
+
+    for (let bi = 0; bi < blobCount; bi += 1) {
+      const blob = this.blobs[bi]!;
+      const baseRgb = blob.rgb;
+      const moodRgb = hasMood ? (this.moodBlobRgb[bi] ?? baseRgb) : baseRgb;
+      let br = hasMood ? baseRgb[0] + (moodRgb[0] - baseRgb[0]) * mood : baseRgb[0];
+      let bg = hasMood ? baseRgb[1] + (moodRgb[1] - baseRgb[1]) * mood : baseRgb[1];
+      let bb = hasMood ? baseRgb[2] + (moodRgb[2] - baseRgb[2]) * mood : baseRgb[2];
+      if (hasFlash) {
+        br += (flashRgb[0] - br) * flashBlobT;
+        bg += (flashRgb[1] - bg) * flashBlobT;
+        bb += (flashRgb[2] - bb) * flashBlobT;
+      }
+      blobR[bi] = br;
+      blobG[bi] = bg;
+      blobB[bi] = bb;
+      blobX[bi] = blob.x + Math.sin(time * blob.speed + blob.phase) * blob.amp;
+      blobY[bi] = blob.y + Math.cos(time * blob.speed * 0.85 + blob.phase * 1.3) * blob.amp;
+      const radius = blob.r * (0.92 + Math.sin(time * blob.speed * 1.4 + blob.phase) * 0.08);
+      blobInvR[bi] = 1 / radius;
+      blobWeight[bi] = blob.weight;
+    }
+
     const steps = this.steps;
     const invZoom = 1 / this.zoom;
+    const uStart = 0.5 + (0.5 / cols - 0.5) * invZoom;
+    const uStep = invZoom / cols;
+    const vStart = 0.5 + (0.5 / rows - 0.5) * invZoom;
+    const vStep = invZoom / rows;
+    const pixels32 = this.pixels32;
+
     for (let row = 0; row < rows; row += 1) {
+      const v = vStart + row * vStep;
+      const y0 = row * block;
+      const y1 = Math.min(height, y0 + block);
       for (let col = 0; col < cols; col += 1) {
-        const u = 0.5 + ((col + 0.5) / cols - 0.5) * invZoom;
-        const v = 0.5 + ((row + 0.5) / rows - 0.5) * invZoom;
-        let r = deep[0] * deepWeight;
-        let g = deep[1] * deepWeight;
-        let b = deep[2] * deepWeight;
+        const u = uStart + col * uStep;
+        let r = baseR;
+        let g = baseG;
+        let b = baseB;
         let mass = deepWeight;
-        for (const [bi, blob] of this.blobs.entries()) {
-          let rgb = mood > 0.001
-            ? lerpRgb(blob.rgb, this.moodBlobRgb[bi] ?? blob.rgb, mood)
-            : blob.rgb;
-          if (flash > 0.001) {
-            rgb = lerpRgb(rgb, flashRgb, Math.min(1, flash * 0.8));
-          }
-          const bx = blob.x + Math.sin(time * blob.speed + blob.phase) * blob.amp;
-          const by = blob.y + Math.cos(time * blob.speed * 0.85 + blob.phase * 1.3) * blob.amp;
-          const radius = blob.r * (0.92 + Math.sin(time * blob.speed * 1.4 + blob.phase) * 0.08);
-          const dx = (u - bx) / radius;
-          const dy = (v - by) / radius;
-          const falloff = Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy));
-          const w = falloff * falloff * blob.weight;
-          if (w <= 0) continue;
-          r += rgb[0] * w;
-          g += rgb[1] * w;
-          b += rgb[2] * w;
+        for (let bi = 0; bi < blobCount; bi += 1) {
+          const invR = blobInvR[bi]!;
+          const dx = (u - blobX[bi]!) * invR;
+          if (dx <= -1 || dx >= 1) continue;
+          const dy = (v - blobY[bi]!) * invR;
+          if (dy <= -1 || dy >= 1) continue;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= 1) continue;
+          const falloff = 1 - Math.sqrt(d2);
+          const w = falloff * falloff * blobWeight[bi]!;
+          r += blobR[bi]! * w;
+          g += blobG[bi]! * w;
+          b += blobB[bi]! * w;
           mass += w;
         }
         const inv = 1 / mass;
         const pr = quantizeByte(r * inv, steps);
         const pg = quantizeByte(g * inv, steps);
         const pb = quantizeByte(b * inv, steps);
+        const packed = IS_LITTLE_ENDIAN
+          ? (255 << 24) | (pb << 16) | (pg << 8) | pr
+          : (pr << 24) | (pg << 16) | (pb << 8) | 255;
         const x0 = col * block;
-        const y0 = row * block;
         const x1 = Math.min(width, x0 + block);
-        const y1 = Math.min(height, y0 + block);
         for (let y = y0; y < y1; y += 1) {
-          let i = (y * width + x0) * 4;
+          let idx = y * width + x0;
           for (let x = x0; x < x1; x += 1) {
-            data[i] = pr;
-            data[i + 1] = pg;
-            data[i + 2] = pb;
-            data[i + 3] = 255;
-            i += 4;
+            pixels32[idx] = packed;
+            idx += 1;
           }
         }
       }
     }
-    this.ctx.putImageData(this.image, 0, 0);
+    this.ctx?.putImageData(this.image, 0, 0);
     this.texture.needsUpdate = true;
   }
 }
@@ -234,18 +317,6 @@ function quantizeByte(value: number, steps: number): number {
 function srgbBytes(hex: string): [number, number, number] {
   const value = new Color(hex).getHex();
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-}
-
-function lerpRgb(
-  a: [number, number, number],
-  b: [number, number, number],
-  t: number,
-): [number, number, number] {
-  return [
-    a[0] + (b[0] - a[0]) * t,
-    a[1] + (b[1] - a[1]) * t,
-    a[2] + (b[2] - a[2]) * t,
-  ];
 }
 
 function mixHex(a: string, b: string, t: number): string {

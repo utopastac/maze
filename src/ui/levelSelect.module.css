@@ -109,6 +109,8 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 190px;
   transition:
     background 0.12s ease,
     border-color 0.12s ease,

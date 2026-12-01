@@ -1,5 +1,6 @@
 import { decorateMaze } from "../core/decorate.ts";
 import {
+  COLLECTIBLE_KINDS,
   MAZE_MAX,
   MAZE_MIN,
   WARP_COLOR_COUNT,
@@ -9,12 +10,10 @@ import {
   carveFloor,
   clearFloor,
   clearInterior,
-  hasCoin,
-  hasGhost,
-  hasHeart,
-  hasStar,
-  hasWings,
+  collectibleAt,
+  hasCollectible,
   interiorClosed,
+  isCollectibleKind,
   liftAt,
   loneWarpPair,
   moveLifted,
@@ -26,21 +25,13 @@ import {
   resizeMaze,
   setBlock,
   setBoost,
-  setCoin,
+  setCollectible,
   setCrumble,
-  setGhost,
-  setHeart,
   setIce,
   setInteriorWall,
   setPit,
-  setStar,
-  setWings,
   tileAt,
-  toggleCoin,
-  toggleGhost,
-  toggleHeart,
-  toggleStar,
-  toggleWings,
+  toggleCollectible,
   type Direction,
   type LiftedTile,
   type Maze,
@@ -95,7 +86,6 @@ import {
 } from "../core/tower.ts";
 import { installTilePreviewCss } from "../render/tilePreviewCss.ts";
 import {
-  PICKUP_KINDS,
   describeCell,
   describeLift,
   elementAt,
@@ -109,29 +99,29 @@ import {
 } from "./editorBoardPaint.ts";
 import {
   BUILD_TOOLS,
-  DIRECTION_TOOLS,
   DIR_WORD,
   HINT_BRUSH,
   HINT_TITLE,
   MAIN_TOOLS,
   NEXT_DIR,
-  PALETTE,
   POWER_UP_TOOLS,
   type EditorTool,
   type PaletteKind,
 } from "./editorTools.ts";
 import { EDITOR_TIPS, tipAttr, toolTip } from "./editorTips.ts";
-import { iconSvg, setPickupIcon, type CellMarkIcon, type IconName } from "./icons.ts";
+import { iconSvg, setPickupIcon, type IconName } from "./icons.ts";
 import { buttonClassAttr, installTooltips, setTip, type TooltipController } from "./kit/index.ts";
 import styles from "./editor.module.css";
 import { renderBoardDom } from "./editorBoardDom.ts";
 import { EditorDraftsPanel } from "./editorDraftsPanel.ts";
+import { EditorGridChrome } from "./editorGridChrome.ts";
 import {
   EditorGuidePanel,
   hasSeenEditorGuide,
 } from "./editorGuide.ts";
 import { EditorHistory } from "./editorHistory.ts";
 import { EditorPhysicsPanel } from "./editorPhysicsPanel.ts";
+import { EditorTileMenu } from "./editorTileMenu.ts";
 
 export type EditorMode = "share" | "campaign";
 
@@ -157,14 +147,6 @@ type TileDrag = {
   moved: boolean;
 };
 
-type LineDrag = {
-  kind: "col" | "row";
-  from: number;
-  over: number;
-  moved: boolean;
-  pointerId: number;
-};
-
 export class LevelEditor {
   private readonly root: HTMLElement;
   private readonly callbacks: EditorCallbacks;
@@ -178,22 +160,10 @@ export class LevelEditor {
   private readonly colReadout: HTMLElement;
   private readonly rowReadout: HTMLElement;
   private readonly sheet: HTMLElement;
-  private readonly playFrame: HTMLElement;
-  private readonly chrome: HTMLElement;
   private readonly colRail: HTMLElement;
   private readonly rowRail: HTMLElement;
-  private readonly gapBtn: HTMLButtonElement;
-  private readonly gapLine: HTMLElement;
-  private readonly edgeSouth: HTMLButtonElement;
-  private readonly edgeEast: HTMLButtonElement;
-  private readonly deleteBtn: HTMLButtonElement;
-  private readonly selectBox: HTMLElement;
-  private lineSelect: { kind: "col" | "row"; index: number } | null = null;
-  private railHover: { col: number | null; row: number | null } = { col: null, row: null };
-  private lineDrag: LineDrag | null = null;
-  private tileMenuAt: { c: number; r: number } | null = null;
-  private readonly tileMenu: HTMLElement;
-  private readonly boardWrap: HTMLElement;
+  private readonly gridChrome: EditorGridChrome;
+  private readonly tileMenu: EditorTileMenu;
   private tower: Tower = {
     floors: [
       resizeMaze(
@@ -436,7 +406,6 @@ export class LevelEditor {
     this.draftsRoot = this.require("[data-drafts-panel]");
     this.draftsList = this.require("[data-drafts-list]");
     this.guideRoot = this.require("[data-guide-panel]");
-    this.boardWrap = this.require("[data-board-wrap]");
     this.hint = this.require("[data-hint]");
     this.hintTitle = this.require("[data-hint-title]");
     this.hintBody = this.require("[data-hint-body]");
@@ -452,17 +421,49 @@ export class LevelEditor {
     this.rowReadout = this.require("[data-rows]");
     this.heartNeedReadout = this.require("[data-heart-need]");
     this.sheet = this.require("[data-sheet]");
-    this.playFrame = this.require("[data-play-frame]");
-    this.chrome = this.require("[data-chrome]");
     this.colRail = this.require("[data-col-rail]");
     this.rowRail = this.require("[data-row-rail]");
-    this.gapBtn = this.require("[data-gap-btn]");
-    this.gapLine = this.require("[data-gap-line]");
-    this.edgeSouth = this.require("[data-append='row']");
-    this.edgeEast = this.require("[data-append='col']");
-    this.deleteBtn = this.require("[data-delete-line]");
-    this.selectBox = this.require("[data-select-box]");
-    this.tileMenu = this.require("[data-tile-menu]");
+    this.gridChrome = new EditorGridChrome(
+      {
+        board: this.board,
+        sheet: this.sheet,
+        playFrame: this.require("[data-play-frame]"),
+        chrome: this.require("[data-chrome]"),
+        colRail: this.colRail,
+        rowRail: this.rowRail,
+        gapBtn: this.require("[data-gap-btn]"),
+        gapLine: this.require("[data-gap-line]"),
+        edgeSouth: this.require("[data-append='row']"),
+        edgeEast: this.require("[data-append='col']"),
+        deleteBtn: this.require("[data-delete-line]"),
+        selectBox: this.require("[data-select-box]"),
+      },
+      this.cells,
+      {
+        draft: () => this.draft,
+        isBusy: () => this.pointerId !== null || this.tileDrag !== null,
+        isPairing: () => this.pairing() !== null,
+        hideTileMenu: () => this.hideTileMenu(),
+        onInsert: (kind, at) => this.insertAt(kind, at),
+        onRemove: (kind, index) => {
+          if (kind === "col") this.removeColumn(index);
+          else this.removeRow(index);
+        },
+        onMove: (kind, from, to) => {
+          this.snapshot();
+          if (kind === "col") this.tower = moveFloorColumn(this.tower, this.floorIndex, from, to);
+          else this.tower = moveFloorRow(this.tower, this.floorIndex, from, to);
+          this.renderBoard();
+        },
+      },
+    );
+    this.tileMenu = new EditorTileMenu({
+      menu: this.require("[data-tile-menu]"),
+      boardWrap: this.require("[data-board-wrap]"),
+      cells: this.cells,
+      onPlace: (kind) => this.placeFromMenu(kind),
+      onPickBoostDir: (dir) => this.pickBoostDir(dir),
+    });
     this.undoBtn = this.require("[data-undo]");
     this.redoBtn = this.require("[data-redo]");
     this.history = new EditorHistory({ undo: this.undoBtn, redo: this.redoBtn });
@@ -489,7 +490,7 @@ export class LevelEditor {
     });
     this.tips = installTooltips(this.root);
     this.mountPalette();
-    this.mountTileMenu();
+    this.tileMenu.mount();
     this.mountThemes();
     this.mountSkies();
     this.physicsPanel.mount();
@@ -580,45 +581,6 @@ export class LevelEditor {
       if (!heartsBtn || heartsBtn.disabled) return;
       this.changeMaxHearts(Number(heartsBtn.dataset.heartsDelta));
     });
-    this.edgeSouth.addEventListener("click", () => this.insertAt("row", this.draft.rows));
-    this.edgeEast.addEventListener("click", () => this.insertAt("col", this.draft.cols));
-    this.gapBtn.addEventListener("click", () => {
-      const kind = this.gapBtn.dataset.kind === "col" ? "col" : "row";
-      const at = Number(this.gapBtn.dataset.at);
-      if (!Number.isInteger(at)) return;
-      this.insertAt(kind, at);
-    });
-    this.deleteBtn.addEventListener("click", () => {
-      if (!this.lineSelect) return;
-      if (this.lineSelect.kind === "col") this.removeColumn(this.lineSelect.index);
-      else this.removeRow(this.lineSelect.index);
-    });
-    this.colRail.addEventListener("pointerdown", (event) => this.onHandlePointerDown(event, "col"));
-    this.rowRail.addEventListener("pointerdown", (event) => this.onHandlePointerDown(event, "row"));
-    this.colRail.addEventListener("pointermove", this.onLinePointerMove);
-    this.rowRail.addEventListener("pointermove", this.onLinePointerMove);
-    this.colRail.addEventListener("pointerup", this.onLinePointerUp);
-    this.rowRail.addEventListener("pointerup", this.onLinePointerUp);
-    this.colRail.addEventListener("pointercancel", this.onLinePointerUp);
-    this.rowRail.addEventListener("pointercancel", this.onLinePointerUp);
-    this.sheet.addEventListener("pointermove", this.onSheetPointerMove);
-    this.sheet.addEventListener("pointerleave", this.onSheetPointerLeave);
-    this.tileMenu.addEventListener("click", (event) => {
-      const dirButton = (event.target as Element | null)?.closest<HTMLButtonElement>("[data-dir]");
-      if (dirButton && !dirButton.disabled) {
-        const dir = dirButton.dataset.dir;
-        if (dir === "n" || dir === "e" || dir === "s" || dir === "w") {
-          this.pickBoostDir(dir);
-        }
-        return;
-      }
-      const button = (event.target as Element | null)?.closest<HTMLButtonElement>("[data-place]");
-      if (!button || button.disabled) return;
-      const place = button.dataset.place;
-      if (place === "clear" || PALETTE.some((tile) => tile.id === place)) {
-        this.placeFromMenu(place as PaletteKind | "clear");
-      }
-    });
     this.themeSelect.addEventListener("change", () => {
       this.setTheme(parseFloorTheme(this.themeSelect.value));
     });
@@ -698,18 +660,14 @@ export class LevelEditor {
     this.pointerId = null;
     this.stroke = null;
     this.wallDrag = null;
-    this.lineDrag = null;
     this.clearTileDrag();
-    this.lineSelect = null;
-    this.railHover = { col: null, row: null };
+    this.gridChrome.reset();
     this.hideTileMenu();
     this.hideSettingsPanel();
     this.draftsPanel.hide();
     this.guidePanel.hide(false);
     this.tips.hide();
-    this.hideGap();
     this.hideToast();
-    delete this.chrome.dataset.dragging;
     delete this.root.dataset.phase;
     this.root.hidden = true;
   }
@@ -839,15 +797,9 @@ export class LevelEditor {
         button.dataset.kind = tool.id;
         button.setAttribute("role", "radio");
         setTip(button, toolTip(tool.id));
-        const powerIcon = tool.icon;
-        const glyph =
-          powerIcon === "heart"
-          || powerIcon === "coin"
-          || powerIcon === "star"
-          || powerIcon === "wings"
-          || powerIcon === "ghost"
-            ? `<span class="${styles.pickupGlyph}" data-icon="${powerIcon}" aria-hidden="true"></span>`
-            : iconSvg(tool.icon);
+        const glyph = isCollectibleKind(tool.icon)
+          ? `<span class="${styles.pickupGlyph}" data-icon="${tool.icon}" aria-hidden="true"></span>`
+          : iconSvg(tool.icon);
         button.innerHTML = `${glyph}<span>${tool.label}</span>`;
         button.addEventListener("click", () => this.setBrush(tool.id));
         this.paletteButtons.set(tool.id, button);
@@ -859,122 +811,20 @@ export class LevelEditor {
     mount(power, POWER_UP_TOOLS);
   }
 
-  private mountTileMenu(): void {
-    this.tileMenu.replaceChildren();
-    const clear = document.createElement("button");
-    clear.type = "button";
-    clear.className = styles.tileMenuItem;
-    clear.dataset.place = "clear";
-    clear.setAttribute("role", "menuitem");
-    setTip(clear, EDITOR_TIPS.menuClear);
-    clear.innerHTML = `${iconSvg("floor")}<span>Clear</span>`;
-    this.tileMenu.append(clear);
-    for (const tile of PALETTE) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = styles.tileMenuItem;
-      button.dataset.place = tile.id;
-      button.setAttribute("role", "menuitem");
-      setTip(button, toolTip(tile.id));
-      const icon = tile.icon;
-      const glyph =
-        icon === "heart"
-        || icon === "coin"
-        || icon === "star"
-        || icon === "wings"
-        || icon === "ghost"
-          ? `<span class="${styles.pickupGlyph}" data-icon="${icon}" aria-hidden="true"></span>`
-          : iconSvg(icon);
-      button.innerHTML = `${glyph}<span>${tile.label}</span>`;
-      this.tileMenu.append(button);
-    }
-    for (const dir of DIRECTION_TOOLS) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = styles.tileMenuItem;
-      button.dataset.dir = dir.id;
-      button.hidden = true;
-      button.setAttribute("role", "menuitemradio");
-      setTip(button, `${dir.label}\nPoint boosts this way.`);
-      button.innerHTML = `${iconSvg(dir.icon)}<span>${dir.label}</span>`;
-      this.tileMenu.append(button);
-    }
-  }
-
   private openTileMenu(point: { c: number; r: number }): void {
     if (this.pairing()) return;
-    const cell = this.cells.get(`${point.c},${point.r}`);
-    if (!cell) return;
-    this.tileMenuAt = point;
-    this.tileMenu.dataset.mode = "place";
-    this.tileMenu.setAttribute("aria-label", "Place tile");
-    for (const button of this.tileMenu.querySelectorAll<HTMLButtonElement>("[data-place]")) {
-      button.hidden = false;
-      button.disabled = false;
-    }
-    for (const button of this.tileMenu.querySelectorAll<HTMLButtonElement>("[data-dir]")) {
-      button.hidden = true;
-      button.classList.remove("selected");
-      button.setAttribute("aria-checked", "false");
-    }
-    this.positionTileMenu(cell);
+    this.tileMenu.openTile(point);
   }
 
   private openBoostDirMenu(point: { c: number; r: number }): void {
     if (this.pairing()) return;
-    const cell = this.cells.get(`${point.c},${point.r}`);
-    if (!cell) return;
     const tile = tileAt(this.draft, point.c, point.r);
     const current = tile?.kind === "boost" ? tile.dir : this.boostDir;
-    this.tileMenuAt = point;
-    this.tileMenu.dataset.mode = "boost";
-    this.tileMenu.setAttribute("aria-label", "Boost direction");
-    for (const button of this.tileMenu.querySelectorAll<HTMLButtonElement>("[data-place]")) {
-      button.hidden = true;
-    }
-    for (const button of this.tileMenu.querySelectorAll<HTMLButtonElement>("[data-dir]")) {
-      const on = button.dataset.dir === current;
-      button.hidden = false;
-      button.disabled = false;
-      button.classList.toggle("selected", on);
-      button.setAttribute("aria-checked", String(on));
-    }
-    this.positionTileMenu(cell);
-  }
-
-  private positionTileMenu(cell: HTMLElement): void {
-    this.tileMenu.hidden = false;
-    this.syncMenuHighlight();
-    this.tileMenu.style.left = "0px";
-    this.tileMenu.style.top = "0px";
-    const wrap = this.boardWrap.getBoundingClientRect();
-    const rect = cell.getBoundingClientRect();
-    const menuW = this.tileMenu.offsetWidth;
-    const menuH = this.tileMenu.offsetHeight;
-    let left = rect.left - wrap.left + rect.width + 8;
-    let top = rect.top - wrap.top;
-    if (left + menuW > wrap.width) left = rect.left - wrap.left - menuW - 8;
-    if (top + menuH > wrap.height) top = Math.max(0, wrap.height - menuH);
-    if (left < 0) left = Math.max(0, rect.left - wrap.left);
-    this.tileMenu.style.left = `${Math.round(left)}px`;
-    this.tileMenu.style.top = `${Math.round(top)}px`;
+    this.tileMenu.openBoostDir(point, current);
   }
 
   private hideTileMenu(): void {
-    this.tileMenuAt = null;
-    this.tileMenu.hidden = true;
-    delete this.tileMenu.dataset.mode;
-    this.syncMenuHighlight();
-  }
-
-  private syncMenuHighlight(): void {
-    for (const cell of this.cells.values()) {
-      const on = !!this.tileMenuAt
-        && Number(cell.dataset.c) === this.tileMenuAt.c
-        && Number(cell.dataset.r) === this.tileMenuAt.r;
-      if (on) cell.dataset.menu = "true";
-      else delete cell.dataset.menu;
-    }
+    this.tileMenu.hide();
   }
 
   private pairing(): "switch" | "warp" | null {
@@ -1012,7 +862,7 @@ export class LevelEditor {
   }
 
   private placeFromMenu(kind: PaletteKind | "clear"): void {
-    const point = this.tileMenuAt;
+    const point = this.tileMenu.at;
     this.hideTileMenu();
     if (!point) return;
     this.snapshot();
@@ -1035,18 +885,14 @@ export class LevelEditor {
       paintWarp(this.draft, point);
       if (loneWarpPair(this.draft) !== null) this.enterPairing("warp");
       else this.brushHover = null;
-    } else if (kind === "heart") setHeart(this.draft, point, true);
-    else if (kind === "coin") setCoin(this.draft, point, true);
-    else if (kind === "star") setStar(this.draft, point, true);
-    else if (kind === "wings") setWings(this.draft, point, true);
-    else if (kind === "ghost") setGhost(this.draft, point, true);
+    } else if (isCollectibleKind(kind)) setCollectible(this.draft, kind, point, true);
     this.syncCells();
     this.syncWalls();
     this.refreshHint();
   }
 
   private pickBoostDir(dir: Direction): void {
-    const point = this.tileMenuAt;
+    const point = this.tileMenu.at;
     if (!point) return;
     this.snapshot();
     this.boostDir = dir;
@@ -1341,8 +1187,8 @@ export class LevelEditor {
       this.snapshot();
       this.tower = insertFloorRow(this.tower, this.floorIndex, at);
     }
-    this.clearLineSelect();
-    this.hideGap();
+    this.gridChrome.clearSelection();
+    this.gridChrome.hideGap();
     this.syncSize();
     this.renderBoard();
   }
@@ -1351,8 +1197,8 @@ export class LevelEditor {
     if (this.draft.cols <= MAZE_MIN) return;
     this.snapshot();
     this.tower = deleteFloorColumn(this.tower, this.floorIndex, index);
-    this.clearLineSelect();
-    this.hideGap();
+    this.gridChrome.clearSelection();
+    this.gridChrome.hideGap();
     this.syncSize();
     this.renderBoard();
   }
@@ -1361,377 +1207,22 @@ export class LevelEditor {
     if (this.draft.rows <= MAZE_MIN) return;
     this.snapshot();
     this.tower = deleteFloorRow(this.tower, this.floorIndex, index);
-    this.clearLineSelect();
-    this.hideGap();
+    this.gridChrome.clearSelection();
+    this.gridChrome.hideGap();
     this.syncSize();
     this.renderBoard();
   }
 
-  private selectLine(kind: "col" | "row", index: number): void {
-    if (kind === "col" && (index < 0 || index >= this.draft.cols)) return;
-    if (kind === "row" && (index < 0 || index >= this.draft.rows)) return;
-    this.lineSelect = { kind, index };
-    this.hideGap();
-    this.hideTileMenu();
-    this.syncChrome();
-  }
-
   private clearLineSelect(): void {
-    this.lineSelect = null;
-    this.syncChrome();
+    this.gridChrome.clearSelection();
   }
-
-  private onHandlePointerDown = (event: PointerEvent, kind: "col" | "row"): void => {
-    if (event.button !== 0 || this.pairing()) return;
-    const handle = (event.target as Element | null)?.closest<HTMLButtonElement>("[data-handle]");
-    if (!handle || handle.disabled) return;
-    const index = Number(handle.dataset.index);
-    if (!Number.isInteger(index)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    this.hideTileMenu();
-    this.hideGap();
-    this.lineDrag = { kind, from: index, over: index, moved: false, pointerId: event.pointerId };
-    this.selectLine(kind, index);
-    handle.setPointerCapture(event.pointerId);
-    this.chrome.dataset.dragging = kind;
-  };
-
-  private onLinePointerMove = (event: PointerEvent): void => {
-    const drag = this.lineDrag;
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    const active = this.activeBoardRect();
-    if (!active) return;
-    const count = drag.kind === "col" ? this.draft.cols : this.draft.rows;
-    const span = drag.kind === "col" ? active.width : active.height;
-    const local = drag.kind === "col" ? event.clientX - active.left : event.clientY - active.top;
-    const over = Math.min(count - 1, Math.max(0, Math.floor(local / Math.max(span / count, 1))));
-    if (over === drag.over) return;
-    drag.over = over;
-    drag.moved = over !== drag.from;
-    this.selectLine(drag.kind, over);
-  };
-
-  private onLinePointerUp = (event: PointerEvent): void => {
-    const drag = this.lineDrag;
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    this.lineDrag = null;
-    delete this.chrome.dataset.dragging;
-    if (drag.moved && drag.over !== drag.from) {
-      this.snapshot();
-      if (drag.kind === "col") this.tower = moveFloorColumn(this.tower, this.floorIndex, drag.from, drag.over);
-      else this.tower = moveFloorRow(this.tower, this.floorIndex, drag.from, drag.over);
-      this.renderBoard();
-      this.selectLine(drag.kind, drag.over);
-      return;
-    }
-    this.selectLine(drag.kind, drag.from);
-  };
 
   private hideGap(): void {
-    this.gapBtn.hidden = true;
-    this.gapLine.hidden = true;
-    delete this.sheet.dataset.gap;
-  }
-
-  private onSheetPointerMove = (event: PointerEvent): void => {
-    if (this.pointerId !== null || this.tileDrag || this.lineDrag || this.pairing()) return;
-    const target = event.target as Element | null;
-    const onChromeControl = target?.closest<HTMLElement>("[data-gap-btn], [data-append], [data-delete-line], [data-handle]");
-    if (onChromeControl?.hasAttribute("data-gap-btn")) {
-      if (!this.gapBtn.hidden) this.gapLine.hidden = false;
-      this.clearRailHover();
-      return;
-    }
-    if (onChromeControl && !onChromeControl.hasAttribute("data-handle")) return;
-
-    const active = this.activeBoardRect();
-    if (!active) {
-      this.hideGap();
-      this.sheet.dataset.edge = "";
-      this.clearRailHover();
-      return;
-    }
-    const { cols, rows } = this.draft;
-    const cellW = active.width / cols;
-    const cellH = active.height / rows;
-    const x = event.clientX - active.left;
-    const y = event.clientY - active.top;
-    const rail = 34;
-    const frame = parseFloat(getComputedStyle(this.sheet).getPropertyValue("--frame")) || 8;
-    const edge = frame + 28;
-    const gapHit = 12;
-
-    const inRailX = x >= -rail && x < Math.min(cellW * 0.55, 40);
-    const inRailY = y >= -rail && y < Math.min(cellH * 0.55, 40);
-    const inBoard = x >= 0 && y >= 0 && x <= active.width && y <= active.height;
-
-    let gap: { kind: "col" | "row"; at: number } | null = null;
-    if (this.draft.cols < MAZE_MAX && (inBoard || inRailY) && y >= -rail && y <= active.height + edge) {
-      for (let at = 0; at <= cols; at += 1) {
-        if (Math.abs(x - at * cellW) <= gapHit) {
-          gap = { kind: "col", at };
-          break;
-        }
-      }
-    }
-    if (!gap && this.draft.rows < MAZE_MAX && (inBoard || inRailX) && x >= -rail && x <= active.width + edge) {
-      for (let at = 0; at <= rows; at += 1) {
-        if (Math.abs(y - at * cellH) <= gapHit) {
-          gap = { kind: "row", at };
-          break;
-        }
-      }
-    }
-
-    if (gap) {
-      this.showGap(gap.kind, gap.at, active, cellW, cellH);
-      this.clearRailHover();
-      this.sheet.dataset.edge = "";
-      this.sheet.dataset.hot = "true";
-      return;
-    }
-
-    this.hideGap();
-
-    let hoverCol: number | null = null;
-    let hoverRow: number | null = null;
-    if (onChromeControl?.hasAttribute("data-handle")) {
-      const kind = onChromeControl.dataset.handle === "row" ? "row" : "col";
-      const index = Number(onChromeControl.dataset.index);
-      if (kind === "col") hoverCol = index;
-      else hoverRow = index;
-    } else {
-      if (inBoard || inRailY) {
-        const col = Math.floor(x / cellW);
-        if (col >= 0 && col < cols) hoverCol = col;
-      }
-      if (inBoard || inRailX) {
-        const row = Math.floor(y / cellH);
-        if (row >= 0 && row < rows) hoverRow = row;
-      }
-      if (inRailY && !inBoard) hoverRow = null;
-      if (inRailX && !inBoard) hoverCol = null;
-    }
-    this.setRailHover(hoverCol, hoverRow);
-
-    let edgeMode: "" | "south" | "east" | "both" = "";
-    if (x >= 0 && x <= active.width && y >= active.height - edge && y <= active.height + edge + 10) {
-      edgeMode = "south";
-    }
-    if (y >= 0 && y <= active.height && x >= active.width - edge && x <= active.width + edge + 10) {
-      edgeMode = edgeMode === "south" ? "both" : "east";
-    }
-    this.sheet.dataset.edge = edgeMode;
-    this.sheet.dataset.hot = inBoard || inRailX || inRailY || edgeMode !== "" ? "true" : "";
-  };
-
-  private onSheetPointerLeave = (): void => {
-    this.hideGap();
-    this.sheet.dataset.edge = "";
-    this.sheet.dataset.hot = "";
-    this.clearRailHover();
-  };
-
-  private setRailHover(col: number | null, row: number | null): void {
-    if (this.railHover.col === col && this.railHover.row === row) return;
-    this.railHover = { col, row };
-    for (const handle of this.colRail.querySelectorAll<HTMLButtonElement>("[data-handle]")) {
-      const index = Number(handle.dataset.index);
-      handle.dataset.hot = col === index ? "true" : "";
-    }
-    for (const handle of this.rowRail.querySelectorAll<HTMLButtonElement>("[data-handle]")) {
-      const index = Number(handle.dataset.index);
-      handle.dataset.hot = row === index ? "true" : "";
-    }
-    this.syncLineHighlight();
-  }
-
-  private clearRailHover(): void {
-    this.setRailHover(null, null);
-  }
-
-  /** Selected line, or a single-axis rail hover (about to drag). */
-  private activeLine(): { kind: "col" | "row"; index: number; peek: boolean } | null {
-    if (this.lineSelect) return { ...this.lineSelect, peek: false };
-    const { col, row } = this.railHover;
-    if (col !== null && row === null) return { kind: "col", index: col, peek: true };
-    if (row !== null && col === null) return { kind: "row", index: row, peek: true };
-    return null;
-  }
-
-  private syncLineHighlight(): void {
-    const { cols, rows } = this.draft;
-    const canDeleteCol = cols > MAZE_MIN;
-    const canDeleteRow = rows > MAZE_MIN;
-    const line = this.activeLine();
-
-    for (const cell of this.cells.values()) delete cell.dataset.line;
-
-    if (!line || (line.kind === "col" && line.index >= cols) || (line.kind === "row" && line.index >= rows)) {
-      this.selectBox.hidden = true;
-      delete this.selectBox.dataset.peek;
-      if (!this.lineSelect) this.deleteBtn.hidden = true;
-      return;
-    }
-
-    const { kind, index, peek } = line;
-    this.selectBox.hidden = false;
-    if (peek) this.selectBox.dataset.peek = "true";
-    else delete this.selectBox.dataset.peek;
-    this.selectBox.dataset.kind = kind;
-
-    if (kind === "col") {
-      this.selectBox.style.left = `calc(${index} / var(--cols) * 100%)`;
-      this.selectBox.style.top = "0";
-      this.selectBox.style.width = `calc(100% / var(--cols))`;
-      this.selectBox.style.height = "100%";
-    } else {
-      this.selectBox.style.left = "0";
-      this.selectBox.style.top = `calc(${index} / var(--rows) * 100%)`;
-      this.selectBox.style.width = "100%";
-      this.selectBox.style.height = `calc(100% / var(--rows))`;
-    }
-
-    if (peek) {
-      this.deleteBtn.hidden = true;
-    } else {
-      this.deleteBtn.hidden = false;
-      this.deleteBtn.disabled = kind === "col" ? !canDeleteCol : !canDeleteRow;
-      const deleteLabel = kind === "col" ? `Delete column ${index + 1}` : `Delete row ${index + 1}`;
-      this.deleteBtn.setAttribute("aria-label", deleteLabel);
-      setTip(
-        this.deleteBtn,
-        `${deleteLabel}\nRemove this ${kind === "col" ? "column" : "row"} from the board.`,
-        kind === "col" ? "top" : "left",
-      );
-      if (kind === "col") {
-        this.deleteBtn.style.left = `calc((${index} + 0.5) / var(--cols) * 100%)`;
-        this.deleteBtn.style.top = "0";
-        this.deleteBtn.style.transform = "translate(-50%, calc(-100% - 8px))";
-      } else {
-        this.deleteBtn.style.left = "0";
-        this.deleteBtn.style.top = `calc((${index} + 0.5) / var(--rows) * 100%)`;
-        this.deleteBtn.style.transform = "translate(calc(-100% - 8px), -50%)";
-      }
-    }
-
-    for (const cell of this.cells.values()) {
-      const match = kind === "col"
-        ? Number(cell.dataset.c) === index
-        : Number(cell.dataset.r) === index;
-      if (match) cell.dataset.line = "true";
-    }
-  }
-
-  private showGap(
-    kind: "col" | "row",
-    at: number,
-    active: DOMRect,
-    cellW: number,
-    cellH: number,
-  ): void {
-    const chrome = this.chrome.getBoundingClientRect();
-    const frame = parseFloat(getComputedStyle(this.sheet).getPropertyValue("--frame")) || 8;
-    const outside = frame + 18;
-    this.gapBtn.hidden = false;
-    this.gapLine.hidden = true;
-    this.gapBtn.dataset.kind = kind;
-    this.gapBtn.dataset.at = String(at);
-    this.sheet.dataset.gap = kind;
-    if (kind === "row") {
-      const y = active.top - chrome.top + at * cellH;
-      this.gapLine.style.left = `${active.left - chrome.left}px`;
-      this.gapLine.style.top = `${y}px`;
-      this.gapLine.style.width = `${active.width}px`;
-      this.gapLine.style.height = "2px";
-      if (at <= 0) {
-        this.gapBtn.style.left = `${active.left - chrome.left + active.width / 2}px`;
-        this.gapBtn.style.top = `${active.top - chrome.top - outside}px`;
-      } else if (at >= this.draft.rows) {
-        this.gapBtn.style.left = `${active.left - chrome.left + active.width / 2}px`;
-        this.gapBtn.style.top = `${active.top - chrome.top + active.height + outside}px`;
-      } else {
-        this.gapBtn.style.left = `${active.left - chrome.left - outside}px`;
-        this.gapBtn.style.top = `${y}px`;
-      }
-      const rowLabel = at === 0 ? "Add a row above" : at >= this.draft.rows ? "Add a row below" : "Insert a row";
-      this.gapBtn.setAttribute("aria-label", rowLabel);
-      setTip(
-        this.gapBtn,
-        `${rowLabel}\nGrow the board here without clearing existing tiles.`,
-        at <= 0 ? "bottom" : at >= this.draft.rows ? "top" : "right",
-      );
-    } else {
-      const x = active.left - chrome.left + at * cellW;
-      this.gapLine.style.left = `${x}px`;
-      this.gapLine.style.top = `${active.top - chrome.top}px`;
-      this.gapLine.style.width = "2px";
-      this.gapLine.style.height = `${active.height}px`;
-      if (at <= 0) {
-        this.gapBtn.style.left = `${active.left - chrome.left - outside}px`;
-        this.gapBtn.style.top = `${active.top - chrome.top + active.height / 2}px`;
-      } else if (at >= this.draft.cols) {
-        this.gapBtn.style.left = `${active.left - chrome.left + active.width + outside}px`;
-        this.gapBtn.style.top = `${active.top - chrome.top + active.height / 2}px`;
-      } else {
-        this.gapBtn.style.left = `${x}px`;
-        this.gapBtn.style.top = `${active.top - chrome.top - outside}px`;
-      }
-      const colLabel = at === 0 ? "Add a column left" : at >= this.draft.cols ? "Add a column right" : "Insert a column";
-      this.gapBtn.setAttribute("aria-label", colLabel);
-      setTip(
-        this.gapBtn,
-        `${colLabel}\nGrow the board here without clearing existing tiles.`,
-        at <= 0 ? "right" : at >= this.draft.cols ? "left" : "bottom",
-      );
-    }
-  }
-
-  private activeBoardRect(): DOMRect | null {
-    const rect = this.board.getBoundingClientRect();
-    const style = getComputedStyle(this.board);
-    const left = parseFloat(style.borderLeftWidth) || 0;
-    const top = parseFloat(style.borderTopWidth) || 0;
-    const right = parseFloat(style.borderRightWidth) || 0;
-    const bottom = parseFloat(style.borderBottomWidth) || 0;
-    const width = rect.width - left - right;
-    const height = rect.height - top - bottom;
-    if (width <= 0 || height <= 0) return null;
-    return new DOMRect(rect.left + left, rect.top + top, width, height);
+    this.gridChrome.hideGap();
   }
 
   private syncChrome(): void {
-    const { cols, rows } = this.draft;
-    for (const el of [this.chrome, this.playFrame, this.sheet]) {
-      el.style.setProperty("--cols", String(cols));
-      el.style.setProperty("--rows", String(rows));
-    }
-    this.edgeSouth.disabled = rows >= MAZE_MAX;
-    this.edgeEast.disabled = cols >= MAZE_MAX;
-
-    if (
-      this.lineSelect
-      && (
-        (this.lineSelect.kind === "col" && this.lineSelect.index >= cols)
-        || (this.lineSelect.kind === "row" && this.lineSelect.index >= rows)
-      )
-    ) {
-      this.lineSelect = null;
-    }
-
-    for (const handle of this.colRail.querySelectorAll<HTMLButtonElement>("[data-handle]")) {
-      const index = Number(handle.dataset.index);
-      handle.dataset.selected = this.lineSelect?.kind === "col" && this.lineSelect.index === index ? "true" : "";
-      handle.dataset.hot = this.railHover.col === index ? "true" : "";
-    }
-    for (const handle of this.rowRail.querySelectorAll<HTMLButtonElement>("[data-handle]")) {
-      const index = Number(handle.dataset.index);
-      handle.dataset.selected = this.lineSelect?.kind === "row" && this.lineSelect.index === index ? "true" : "";
-      handle.dataset.hot = this.railHover.row === index ? "true" : "";
-    }
-
-    this.syncLineHighlight();
+    this.gridChrome.sync();
   }
 
   private selectFloor(index: number): void {
@@ -1928,112 +1419,92 @@ export class LevelEditor {
 
   private syncCells(): void {
     const openPairs = openWarpPairs(this.draft);
+    for (const id of this.cells.keys()) {
+      const [c, r] = id.split(",").map(Number);
+      if (c === undefined || r === undefined) continue;
+      this.syncCell(c, r, openPairs);
+    }
+  }
+
+  private syncCell(c: number, r: number, openPairs?: ReadonlySet<number>): void {
+    const cell = this.cells.get(`${c},${r}`);
+    if (!cell) return;
+    const resolvedOpenPairs = openPairs instanceof Set
+      ? openPairs
+      : openPairs
+        ? new Set(openPairs)
+        : openWarpPairs(this.draft);
     const drag = this.tileDrag;
     const hoverBrush = this.hoverBrush();
     const selectHover = this.selectHoverActive() ? this.brushHover : null;
     const hoverAt = hoverBrush && this.brushHover ? this.brushHover : null;
     const loneWarp = this.pairing() === "warp" ? loneWarpPair(this.draft) : null;
-    for (const [id, cell] of this.cells) {
-      const [c, r] = id.split(",").map(Number);
-      if (c === undefined || r === undefined) continue;
-      const last = this.tower.floors.length - 1;
-      let paint = describeCell(this.draft, c, r, openPairs, this.floorIndex === last, this.floorIndex > 0);
-      const isSource = !!drag && drag.from.c === c && drag.from.r === r;
-      const isOver = !!drag && drag.moved && drag.over.c === c && drag.over.r === r;
-      const here = tileAt(this.draft, c, r);
-      const isPairSource = loneWarp !== null && here?.kind === "warp" && here.pair === loneWarp;
-      const isBrushHover = !!hoverAt && hoverAt.c === c && hoverAt.r === r && !isPairSource;
-      const isSelectHover = !!selectHover && selectHover.c === c && selectHover.r === r && !isSource;
-      const ghost = isBrushHover && hoverBrush ? this.describeBrushGhost(hoverBrush, c, r) : null;
-      if (isOver && this.canDropAt(drag.over, drag.lift)) {
-        paint = describeLift(drag.lift, c, r, this.floorIndex > 0);
-      } else if (ghost?.ok) {
-        paint = ghost.paint;
-      }
-      cell.dataset.kind = paint.kind;
-      if (paint.dir) cell.dataset.dir = paint.dir;
-      else delete cell.dataset.dir;
-      if (paint.pair !== undefined) cell.dataset.pair = String(paint.pair);
-      else delete cell.dataset.pair;
-      if (paint.open) cell.dataset.open = "true";
-      else delete cell.dataset.open;
-      const spot = { c, r };
-      const showHeart = paint.kind === "heart"
-        || (hasHeart(this.draft, spot) && !PICKUP_KINDS.some((kind) => kind !== "heart" && paint.kind === kind));
-      const showCoin = paint.kind === "coin"
-        || (hasCoin(this.draft, spot) && !PICKUP_KINDS.some((kind) => kind !== "coin" && paint.kind === kind));
-      const showStar = paint.kind === "star"
-        || (hasStar(this.draft, spot) && !PICKUP_KINDS.some((kind) => kind !== "star" && paint.kind === kind));
-      const showWings = paint.kind === "wings"
-        || (hasWings(this.draft, spot) && !PICKUP_KINDS.some((kind) => kind !== "wings" && paint.kind === kind));
-      const showGhost = paint.kind === "ghost"
-        || (hasGhost(this.draft, spot) && !PICKUP_KINDS.some((kind) => kind !== "ghost" && paint.kind === kind));
-      if (isOver && drag.lift.kind === "heart") {
-        if (this.canDropAt(drag.over, drag.lift)) cell.dataset.heart = "true";
-        else delete cell.dataset.heart;
-      } else if (showHeart) cell.dataset.heart = "true";
-      else delete cell.dataset.heart;
-      if (isOver && drag.lift.kind === "coin") {
-        if (this.canDropAt(drag.over, drag.lift)) cell.dataset.coin = "true";
-        else delete cell.dataset.coin;
-      } else if (showCoin) cell.dataset.coin = "true";
-      else delete cell.dataset.coin;
-      if (isOver && drag.lift.kind === "star") {
-        if (this.canDropAt(drag.over, drag.lift)) cell.dataset.star = "true";
-        else delete cell.dataset.star;
-      } else if (showStar) cell.dataset.star = "true";
-      else delete cell.dataset.star;
-      if (isOver && drag.lift.kind === "wings") {
-        if (this.canDropAt(drag.over, drag.lift)) cell.dataset.wings = "true";
-        else delete cell.dataset.wings;
-      } else if (showWings) cell.dataset.wings = "true";
-      else delete cell.dataset.wings;
-      if (isOver && drag.lift.kind === "ghost") {
-        if (this.canDropAt(drag.over, drag.lift)) cell.dataset.ghost = "true";
-        else delete cell.dataset.ghost;
-      } else if (showGhost) cell.dataset.ghost = "true";
-      else delete cell.dataset.ghost;
-      const pickupKind: CellMarkIcon | null = cell.dataset.heart
-        ? "heart"
-        : cell.dataset.coin
-          ? "coin"
-          : cell.dataset.star
-            ? "star"
-            : cell.dataset.wings
-              ? "wings"
-              : cell.dataset.ghost
-                ? "ghost"
-                : null;
-      const pickup = cell.firstElementChild as HTMLElement | null;
-      if (pickup) setPickupIcon(pickup, pickupKind);
-      if (isSource || isPairSource) cell.dataset.dragging = "true";
-      else delete cell.dataset.dragging;
-      if (isOver) {
-        cell.dataset.drop = this.canDropAt(drag.over, drag.lift) ? "ok" : "no";
-        delete cell.dataset.preview;
-      } else if (ghost) {
-        cell.dataset.preview = ghost.ok ? "ok" : "no";
-        delete cell.dataset.drop;
-      } else {
-        delete cell.dataset.drop;
-        delete cell.dataset.preview;
-      }
-      const menuOn = !!this.tileMenuAt && this.tileMenuAt.c === c && this.tileMenuAt.r === r;
-      if (menuOn) cell.dataset.menu = "true";
-      else delete cell.dataset.menu;
-      if (isSelectHover && !menuOn) cell.dataset.hover = "true";
-      else delete cell.dataset.hover;
-      if (this.pairing() === "warp" && !isPairSource) {
-        const linkOk = loneWarp !== null
-          && tileAt(this.draft, c, r)?.kind !== "warp"
-          && this.canBrushAt({ c, r }, { kind: "warp", pair: loneWarp });
-        if (linkOk) cell.dataset.link = "true";
-        else delete cell.dataset.link;
-      } else {
-        delete cell.dataset.link;
-      }
-      cell.setAttribute("aria-label", paint.label);
+    const last = this.tower.floors.length - 1;
+    let paint = describeCell(this.draft, c, r, resolvedOpenPairs, this.floorIndex === last, this.floorIndex > 0);
+    const isSource = !!drag && drag.from.c === c && drag.from.r === r;
+    const isOver = !!drag && drag.moved && drag.over.c === c && drag.over.r === r;
+    const here = tileAt(this.draft, c, r);
+    const isPairSource = loneWarp !== null && here?.kind === "warp" && here.pair === loneWarp;
+    const isBrushHover = !!hoverAt && hoverAt.c === c && hoverAt.r === r && !isPairSource;
+    const isSelectHover = !!selectHover && selectHover.c === c && selectHover.r === r && !isSource;
+    const ghost = isBrushHover && hoverBrush ? this.describeBrushGhost(hoverBrush, c, r) : null;
+    if (isOver && this.canDropAt(drag.over, drag.lift)) {
+      paint = describeLift(drag.lift, c, r, this.floorIndex > 0);
+    } else if (ghost?.ok) {
+      paint = ghost.paint;
     }
+    cell.dataset.kind = paint.kind;
+    if (paint.dir) cell.dataset.dir = paint.dir;
+    else delete cell.dataset.dir;
+    if (paint.pair !== undefined) cell.dataset.pair = String(paint.pair);
+    else delete cell.dataset.pair;
+    if (paint.open) cell.dataset.open = "true";
+    else delete cell.dataset.open;
+    const spot = { c, r };
+    let pickupKind: (typeof COLLECTIBLE_KINDS)[number] | null = null;
+    for (const kind of COLLECTIBLE_KINDS) {
+      const dropMatch = isOver && drag.lift.kind === kind;
+      const active = dropMatch
+        ? this.canDropAt(drag.over, drag.lift)
+        : paint.kind === kind
+          || (hasCollectible(this.draft, kind, spot)
+            && !COLLECTIBLE_KINDS.some((other) => other !== kind && paint.kind === other));
+      if (active) {
+        cell.dataset[kind] = "true";
+        pickupKind ??= kind;
+      } else {
+        delete cell.dataset[kind];
+      }
+    }
+    const pickup = cell.firstElementChild as HTMLElement | null;
+    if (pickup) setPickupIcon(pickup, pickupKind);
+    if (isSource || isPairSource) cell.dataset.dragging = "true";
+    else delete cell.dataset.dragging;
+    if (isOver) {
+      cell.dataset.drop = this.canDropAt(drag.over, drag.lift) ? "ok" : "no";
+      delete cell.dataset.preview;
+    } else if (ghost) {
+      cell.dataset.preview = ghost.ok ? "ok" : "no";
+      delete cell.dataset.drop;
+    } else {
+      delete cell.dataset.drop;
+      delete cell.dataset.preview;
+    }
+    const menuOn = this.tileMenu.isOpenAt(c, r);
+    if (menuOn) cell.dataset.menu = "true";
+    else delete cell.dataset.menu;
+    if (isSelectHover && !menuOn) cell.dataset.hover = "true";
+    else delete cell.dataset.hover;
+    if (this.pairing() === "warp" && !isPairSource) {
+      const linkOk = loneWarp !== null
+        && tileAt(this.draft, c, r)?.kind !== "warp"
+        && this.canBrushAt({ c, r }, { kind: "warp", pair: loneWarp });
+      if (linkOk) cell.dataset.link = "true";
+      else delete cell.dataset.link;
+    } else {
+      delete cell.dataset.link;
+    }
+    cell.setAttribute("aria-label", paint.label);
   }
 
   private syncWalls(): void {
@@ -2095,7 +1566,7 @@ export class LevelEditor {
     this.boostMenuAt = null;
     this.boostGesture = null;
     this.clearTileDrag();
-    if (this.lineSelect) this.clearLineSelect();
+    if (this.gridChrome.selectedLine) this.clearLineSelect();
     this.hideGap();
     if (!this.tileMenu.contains(event.target as Node)) this.hideTileMenu();
     this.board.setPointerCapture(event.pointerId);
@@ -2158,9 +1629,10 @@ export class LevelEditor {
 
   private onPairHoverLeave = (): void => {
     this.setToolPeek(null);
-    if (!this.brushHover) return;
+    const prev = this.brushHover;
+    if (!prev) return;
     this.brushHover = null;
-    if (this.hoverBrush() || this.selectHoverActive()) this.syncCells();
+    if (this.hoverBrush() || this.selectHoverActive()) this.syncCell(prev.c, prev.r);
   };
 
   private hoverBrush(): PaletteKind | null {
@@ -2181,12 +1653,8 @@ export class LevelEditor {
   }
 
   private paletteKindAt(c: number, r: number): PaletteKind | null {
-    const point = { c, r };
-    if (hasHeart(this.draft, point)) return "heart";
-    if (hasCoin(this.draft, point)) return "coin";
-    if (hasStar(this.draft, point)) return "star";
-    if (hasWings(this.draft, point)) return "wings";
-    if (hasGhost(this.draft, point)) return "ghost";
+    const pickup = collectibleAt(this.draft, { c, r });
+    if (pickup) return pickup;
     if (this.draft.holes.some((hole) => hole.c === c && hole.r === r)) return "pit";
     const tile = tileAt(this.draft, c, r);
     if (
@@ -2206,16 +1674,20 @@ export class LevelEditor {
     const point = this.cellAt(x, y);
     this.setToolPeek(point ? this.paletteKindAt(point.c, point.r) : null);
     if (!this.hoverBrush() && !this.selectHoverActive()) {
-      if (this.brushHover) {
+      const prev = this.brushHover;
+      if (prev) {
         this.brushHover = null;
-        this.syncCells();
+        this.syncCell(prev.c, prev.r);
       }
       return;
     }
     if (point && this.brushHover && samePoint(point, this.brushHover)) return;
     if (!point && !this.brushHover) return;
+    const prev = this.brushHover;
     this.brushHover = point;
-    this.syncCells();
+    const openPairs = openWarpPairs(this.draft);
+    if (prev) this.syncCell(prev.c, prev.r, openPairs);
+    if (point) this.syncCell(point.c, point.r, openPairs);
   }
 
   private describeBrushGhost(brush: PaletteKind, c: number, r: number): { paint: CellPaint; ok: boolean } {
@@ -2251,34 +1723,10 @@ export class LevelEditor {
         ok: this.canBrushAt(point, { kind: "block" }),
       };
     }
-    if (brush === "heart") {
+    if (isCollectibleKind(brush)) {
       return {
-        paint: { kind: "heart", label: `Place heart, ${where}` },
-        ok: this.canBrushAt(point, { kind: "heart" }),
-      };
-    }
-    if (brush === "coin") {
-      return {
-        paint: { kind: "coin", label: `Place coin, ${where}` },
-        ok: this.canBrushAt(point, { kind: "coin" }),
-      };
-    }
-    if (brush === "star") {
-      return {
-        paint: { kind: "star", label: `Place star, ${where}` },
-        ok: this.canBrushAt(point, { kind: "star" }),
-      };
-    }
-    if (brush === "wings") {
-      return {
-        paint: { kind: "wings", label: `Place wings, ${where}` },
-        ok: this.canBrushAt(point, { kind: "wings" }),
-      };
-    }
-    if (brush === "ghost") {
-      return {
-        paint: { kind: "ghost", label: `Place ghost, ${where}` },
-        ok: this.canBrushAt(point, { kind: "ghost" }),
+        paint: { kind: brush, label: `Place ${brush}, ${where}` },
+        ok: this.canBrushAt(point, { kind: brush }),
       };
     }
     if (brush === "warp") {
@@ -2437,20 +1885,8 @@ export class LevelEditor {
     else if (brush === "ice") setIce(this.draft, point);
     else if (brush === "crumble") setCrumble(this.draft, point);
     else if (brush === "block") setBlock(this.draft, point);
-    else if (brush === "heart") {
-      if (this.stroke === null) toggleHeart(this.draft, point);
-      this.stroke = "close";
-    } else if (brush === "coin") {
-      if (this.stroke === null) toggleCoin(this.draft, point);
-      this.stroke = "close";
-    } else if (brush === "star") {
-      if (this.stroke === null) toggleStar(this.draft, point);
-      this.stroke = "close";
-    } else if (brush === "wings") {
-      if (this.stroke === null) toggleWings(this.draft, point);
-      this.stroke = "close";
-    } else if (brush === "ghost") {
-      if (this.stroke === null) toggleGhost(this.draft, point);
+    else if (isCollectibleKind(brush)) {
+      if (this.stroke === null) toggleCollectible(this.draft, brush, point);
       this.stroke = "close";
     } else if (brush === "switch") {
       paintSwitch(this.draft, point);
@@ -2489,9 +1925,12 @@ export class LevelEditor {
     const point = this.cellAt(x, y);
     if (!point) return;
     if (drag.over.c === point.c && drag.over.r === point.r) return;
+    const prev = drag.over;
     drag.over = point;
     drag.moved = drag.moved || !samePoint(point, drag.from);
-    this.syncCells();
+    const openPairs = openWarpPairs(this.draft);
+    this.syncCell(prev.c, prev.r, openPairs);
+    this.syncCell(point.c, point.r, openPairs);
   }
 
   private canDropAt(to: { c: number; r: number }, lift: LiftedTile): boolean {
@@ -2509,22 +1948,7 @@ export class LevelEditor {
   }
 
   private cellAt(x: number, y: number): { c: number; r: number } | null {
-    const rect = this.board.getBoundingClientRect();
-    const style = getComputedStyle(this.board);
-    const left = parseFloat(style.borderLeftWidth) || 0;
-    const top = parseFloat(style.borderTopWidth) || 0;
-    const right = parseFloat(style.borderRightWidth) || 0;
-    const bottom = parseFloat(style.borderBottomWidth) || 0;
-    const width = rect.width - left - right;
-    const height = rect.height - top - bottom;
-    if (width <= 0 || height <= 0) return null;
-    const localX = x - rect.left - left;
-    const localY = y - rect.top - top;
-    if (localX < 0 || localY < 0 || localX >= width || localY >= height) return null;
-    const c = Math.floor((localX / width) * this.draft.cols);
-    const r = Math.floor((localY / height) * this.draft.rows);
-    if (c < 0 || r < 0 || c >= this.draft.cols || r >= this.draft.rows) return null;
-    return { c, r };
+    return this.gridChrome.cellAt(x, y);
   }
 
   private bindSwitch(wall: HTMLElement): void {
@@ -2595,17 +2019,7 @@ export class LevelEditor {
   }
 
   private alongIndex(x: number, y: number, axis: WallAxis): number {
-    const rect = this.board.getBoundingClientRect();
-    const style = getComputedStyle(this.board);
-    const left = parseFloat(style.borderLeftWidth) || 0;
-    const top = parseFloat(style.borderTopWidth) || 0;
-    const right = parseFloat(style.borderRightWidth) || 0;
-    const bottom = parseFloat(style.borderBottomWidth) || 0;
-    const active = axis === "v" ? this.draft.rows : this.draft.cols;
-    const size = axis === "v" ? rect.height - top - bottom : rect.width - left - right;
-    const local = axis === "v" ? y - rect.top - top : x - rect.left - left;
-    const index = Math.floor((local / Math.max(size, 1)) * active);
-    return Math.min(active - 1, Math.max(0, index));
+    return this.gridChrome.alongIndex(x, y, axis);
   }
 
   private onKey = (event: KeyboardEvent): void => {
@@ -2635,7 +2049,7 @@ export class LevelEditor {
       event.preventDefault();
       event.stopPropagation();
       if (this.cancelPairing()) return;
-      if (this.tileMenuAt) {
+      if (this.tileMenu.at) {
         this.hideTileMenu();
         return;
       }
@@ -2643,18 +2057,19 @@ export class LevelEditor {
         this.hideSettingsPanel();
         return;
       }
-      if (this.lineSelect) {
+      if (this.gridChrome.selectedLine) {
         this.clearLineSelect();
         return;
       }
       this.requestClose();
       return;
     }
-    if ((event.key === "Backspace" || event.key === "Delete") && this.lineSelect && !this.deleteBtn.disabled) {
+    const line = this.gridChrome.selectedLine;
+    if ((event.key === "Backspace" || event.key === "Delete") && line && !this.gridChrome.deleteDisabled) {
       event.preventDefault();
       event.stopPropagation();
-      if (this.lineSelect.kind === "col") this.removeColumn(this.lineSelect.index);
-      else this.removeRow(this.lineSelect.index);
+      if (line.kind === "col") this.removeColumn(line.index);
+      else this.removeRow(line.index);
       return;
     }
     const meta = event.metaKey || event.ctrlKey;

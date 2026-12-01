@@ -1,13 +1,19 @@
 import {
   BoxGeometry,
+  Color,
+  DynamicDrawUsage,
+  Euler,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshToonMaterial,
+  Object3D,
+  Quaternion,
   Vector3,
   type BufferGeometry,
   type Camera,
   type Group,
-  type Quaternion,
   type Scene,
   type WebGLRenderer,
 } from "three";
@@ -16,11 +22,47 @@ import { facet, token } from "./boardMaterials.ts";
 import {
   MEADOW_SPAN_MULT,
   type Debris,
-  type FireworkBit,
   type PickupBit,
-  type RainBit,
-  type Spark,
 } from "./mazeWorldTypes.ts";
+
+const MAX_SPARKS = 256;
+const MAX_FIREWORKS = 1024;
+const MAX_RAINDROPS = 260;
+
+interface SparkSlot {
+  pos: Vector3;
+  vel: Vector3;
+  spin: Vector3;
+  quat: Quaternion;
+  color: Color;
+  age: number;
+  life: number;
+  baseScale: number;
+}
+
+interface FireworkSlot {
+  pos: Vector3;
+  vel: Vector3;
+  spin: Vector3;
+  quat: Quaternion;
+  color: Color;
+  age: number;
+  life: number;
+  gravity: number;
+  drag: number;
+  baseScale: number;
+}
+
+interface RainSlot {
+  pos: Vector3;
+  vel: Vector3;
+  quat: Quaternion;
+  age: number;
+  life: number;
+  scaleX: number;
+  baseScale: number;
+  scaleZ: number;
+}
 
 /** What the effects need from the world — keeps this module off MazeWorld internals. */
 export interface BoardEffectsHost {
@@ -63,17 +105,28 @@ export class BoardEffects {
     token("--maze-goal"),
     "#ffffff",
   ];
-  private readonly rainColors = [
-    token("--maze-fail-neon"),
-    token("--sky-ocean-3"),
-    token("--sky-ocean-5"),
-    "#9eb0c4",
-    "#c8d6e4",
-  ];
   private readonly debris: Debris[] = [];
-  private readonly sparks: Spark[] = [];
-  private readonly fireworks: FireworkBit[] = [];
-  private readonly raindrops: RainBit[] = [];
+  private readonly sparkPool: SparkSlot[] = [];
+  private sparkCount = 0;
+  private readonly fireworkPool: FireworkSlot[] = [];
+  private fireworkCount = 0;
+  private readonly rainPool: RainSlot[] = [];
+  private rainCount = 0;
+  private readonly sparksMat: MeshBasicMaterial;
+  private readonly sparksMesh: InstancedMesh;
+  private readonly fireworksMat: MeshBasicMaterial;
+  private readonly fireworksMesh: InstancedMesh;
+  private readonly rainMat: MeshBasicMaterial;
+  private readonly rainMesh: InstancedMesh;
+  private readonly up = new Vector3(0, 1, 0);
+  private readonly scratchVec = new Vector3();
+  private readonly scratchDir = new Vector3();
+  private readonly scratchOrigin = new Vector3();
+  private readonly scratchScale = new Vector3();
+  private readonly scratchQuat = new Quaternion();
+  private readonly scratchEuler = new Euler();
+  private readonly scratchMatrix = new Matrix4();
+  private readonly scratchColor = new Color(0xffffff);
   fireworkCooldown = 0;
   /** 1 = normal win meadow; higher = denser tower-clear salvos. */
   fireworkDensity = 1;
@@ -90,11 +143,93 @@ export class BoardEffects {
     this.scene = host.scene;
     this.ball = host.ball;
     this.materials = host.materials;
+
+    this.sparksMat = new MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.sparksMesh = new InstancedMesh(this.sparkGeometry, this.sparksMat, MAX_SPARKS);
+    this.sparksMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.sparksMesh.frustumCulled = false;
+    this.sparksMesh.renderOrder = 3;
+    this.sparksMesh.setMatrixAt(0, this.scratchMatrix);
+    this.sparksMesh.setColorAt(0, this.scratchColor);
+    this.sparksMesh.instanceColor?.setUsage(DynamicDrawUsage);
+    this.sparksMesh.count = 0;
+
+    this.fireworksMat = new MeshBasicMaterial({
+      color: 0xffffff,
+      toneMapped: false,
+    });
+    this.fireworksMesh = new InstancedMesh(this.sparkGeometry, this.fireworksMat, MAX_FIREWORKS);
+    this.fireworksMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.fireworksMesh.frustumCulled = false;
+    this.fireworksMesh.renderOrder = 4;
+    this.fireworksMesh.setMatrixAt(0, this.scratchMatrix);
+    this.fireworksMesh.setColorAt(0, this.scratchColor);
+    this.fireworksMesh.instanceColor?.setUsage(DynamicDrawUsage);
+    this.fireworksMesh.count = 0;
+
+    this.rainMat = new MeshBasicMaterial({
+      color: "#b6c9dc",
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.rainMesh = new InstancedMesh(this.rainGeometry, this.rainMat, MAX_RAINDROPS);
+    this.rainMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.rainMesh.frustumCulled = false;
+    this.rainMesh.renderOrder = 4;
+    this.rainMesh.setMatrixAt(0, this.scratchMatrix);
+    this.rainMesh.count = 0;
+
+    for (let i = 0; i < MAX_SPARKS; i += 1) {
+      this.sparkPool.push({
+        pos: new Vector3(),
+        vel: new Vector3(),
+        spin: new Vector3(),
+        quat: new Quaternion(),
+        color: new Color(0xffffff),
+        age: 0,
+        life: 1,
+        baseScale: 1,
+      });
+    }
+    for (let i = 0; i < MAX_FIREWORKS; i += 1) {
+      this.fireworkPool.push({
+        pos: new Vector3(),
+        vel: new Vector3(),
+        spin: new Vector3(),
+        quat: new Quaternion(),
+        color: new Color(0xffffff),
+        age: 0,
+        life: 1,
+        gravity: 2,
+        drag: 0.6,
+        baseScale: 1,
+      });
+    }
+    for (let i = 0; i < MAX_RAINDROPS; i += 1) {
+      this.rainPool.push({
+        pos: new Vector3(),
+        vel: new Vector3(),
+        quat: new Quaternion(),
+        age: 0,
+        life: 1,
+        scaleX: 1,
+        baseScale: 1,
+        scaleZ: 1,
+      });
+    }
   }
 
   /**
-   * Compile transparent debris / glass material variants once so the first
-   * hatch burst and floor crumble do not hitch on shader creation.
+   * Compile transparent debris / glass material variants and instanced particle
+   * pools once so the first burst, pickup, or meadow does not hitch on shader creation.
    */
   warm(renderer: WebGLRenderer, camera: Camera): void {
     if (this.warmed) return;
@@ -111,17 +246,19 @@ export class BoardEffects {
       this.scene.add(mesh);
       probes.push(mesh);
     }
-    const sparkMat = new MeshBasicMaterial({
-      transparent: true,
-      opacity: 1,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const spark = new Mesh(this.sparkGeometry, sparkMat);
-    spark.frustumCulled = false;
-    this.scene.add(spark);
-    probes.push(spark);
+    const pooled: { mesh: InstancedMesh; prevParent: Object3D | null; prevCount: number }[] = [];
+    for (const mesh of [this.sparksMesh, this.fireworksMesh, this.rainMesh]) {
+      const prevParent = mesh.parent;
+      const prevCount = mesh.count;
+      if (!prevParent) this.scene.add(mesh);
+      if (prevCount === 0) mesh.count = 1;
+      pooled.push({ mesh, prevParent, prevCount });
+    }
     renderer.compile(this.scene, camera);
+    for (const { mesh, prevParent, prevCount } of pooled) {
+      mesh.count = prevCount;
+      if (!prevParent) this.scene.remove(mesh);
+    }
     for (const mesh of probes) {
       this.scene.remove(mesh);
       const mat = mesh.material;
@@ -142,6 +279,15 @@ export class BoardEffects {
     return geometry === this.sparkGeometry || geometry === this.rainGeometry;
   }
 
+  /** Pooled instanced particle meshes must survive floor/meadow disposal. */
+  ownsMesh(mesh: Object3D): boolean {
+    return (
+      mesh === this.sparksMesh
+      || mesh === this.fireworksMesh
+      || mesh === this.rainMesh
+    );
+  }
+
   /** Keep in-flight debris attached to the board when floors rebase. */
   shiftDebris(offset: Vector3): void {
     for (const bit of this.debris) bit.mesh.position.add(offset);
@@ -154,7 +300,7 @@ export class BoardEffects {
     count: number,
     burst: boolean,
   ): void {
-    const origin = from.getWorldPosition(new Vector3());
+    const origin = from.getWorldPosition(this.scratchOrigin);
     const colors = [
       token("--maze-crumble"),
       token("--maze-crumble-crack"),
@@ -216,7 +362,7 @@ export class BoardEffects {
     source: MeshToonMaterial,
     opacity: number,
   ): void {
-    const origin = from.getWorldPosition(new Vector3());
+    const origin = from.getWorldPosition(this.scratchOrigin);
     for (let i = 0; i < count; i += 1) {
       const geo = new BoxGeometry(
         size * (0.5 + Math.random()),
@@ -236,12 +382,15 @@ export class BoardEffects {
         origin.z + Math.sin(angle) * radius,
       );
       mesh.quaternion.copy(boardQuat);
-      const away = mesh.position.clone().sub(blast);
+      const away = this.scratchVec.copy(mesh.position).sub(blast);
       if (away.lengthSq() < 0.0001) away.set(Math.cos(angle), 0.5, Math.sin(angle));
       away.normalize();
       const speed = 1.6 + Math.random() * 2.4;
-      const vel = away.multiplyScalar(speed);
-      vel.y += 1.2 + Math.random() * 1.6;
+      const vel = new Vector3(
+        away.x * speed,
+        away.y * speed + 1.2 + Math.random() * 1.6,
+        away.z * speed,
+      );
       const spin = new Vector3(
         (Math.random() - 0.5) * 16,
         (Math.random() - 0.5) * 16,
@@ -267,7 +416,7 @@ export class BoardEffects {
     const sx = (piece.hx * 2) / cols;
     const sy = (piece.hy * 2) / rows;
     const sz = (piece.hz * 2) / depth;
-    const blast = this.ball.position.clone();
+    const blast = this.ball.position;
     for (let ix = 0; ix < cols; ix += 1) {
       for (let iy = 0; iy < rows; iy += 1) {
         for (let iz = 0; iz < depth; iz += 1) {
@@ -280,19 +429,22 @@ export class BoardEffects {
           mat.opacity = 0.65;
           mat.depthWrite = false;
           const mesh = new Mesh(geo, mat);
-          const local = new Vector3(
+          this.scratchVec.set(
             piece.x + ox * piece.hx * 2,
             piece.y + floorY + oy * piece.hy * 2,
             piece.z + oz * piece.hz * 2,
           );
-          mesh.position.copy(local.applyQuaternion(boardQuat));
+          mesh.position.copy(this.scratchVec.applyQuaternion(boardQuat));
           mesh.quaternion.copy(boardQuat);
-          const away = mesh.position.clone().sub(blast);
+          const away = this.scratchDir.copy(mesh.position).sub(blast);
           if (away.lengthSq() < 0.0001) away.set(ox + 0.001, 0.5, oz + 0.001);
           away.normalize();
           const speed = 1.8 + Math.random() * 2.6;
-          const vel = away.multiplyScalar(speed);
-          vel.y += 1.1 + Math.random() * 1.7;
+          const vel = new Vector3(
+            away.x * speed,
+            away.y * speed + 1.1 + Math.random() * 1.7,
+            away.z * speed,
+          );
           const spin = new Vector3(
             (Math.random() - 0.5) * 14,
             (Math.random() - 0.5) * 14,
@@ -313,79 +465,108 @@ export class BoardEffects {
   }
 
   spawnPickupSparks(bit: PickupBit, colors: string[]): void {
+    if (this.sparksMesh.parent !== bit.group) {
+      if (this.sparkCount > 0) this.clearSparks();
+      bit.group.add(this.sparksMesh);
+    }
     const origin = bit.root.position;
     const count = 12;
+    let spawned = false;
     for (let i = 0; i < count; i += 1) {
+      if (this.sparkCount >= MAX_SPARKS) break;
+      const idx = this.sparkCount;
+      const slot = this.sparkPool[idx]!;
+      this.sparkCount += 1;
+      spawned = true;
+
       const color = colors[i % colors.length] ?? colors[0]!;
-      const mat = new MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 1,
-        depthWrite: false,
-        toneMapped: false,
-      });
-      const mesh = new Mesh(this.sparkGeometry, mat);
-      mesh.position.set(origin.x, origin.y, origin.z);
-      mesh.renderOrder = 3;
+      slot.color.set(color);
+      slot.pos.set(origin.x, origin.y, origin.z);
       const yaw = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
       const pitch = 0.35 + Math.random() * 1.1;
       const speed = 1.6 + Math.random() * 2.4;
-      const vel = new Vector3(
+      slot.vel.set(
         Math.cos(yaw) * Math.cos(pitch) * speed,
         Math.sin(pitch) * speed * 0.85 + 0.55,
         Math.sin(yaw) * Math.cos(pitch) * speed,
       );
-      mesh.scale.setScalar(0.55 + Math.random() * 0.7);
-      const dir = vel.clone().normalize();
-      if (dir.lengthSq() > 0.001) {
-        mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), dir);
+      slot.spin.set(
+        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.5) * 14,
+      );
+      slot.age = 0;
+      slot.life = 0.32 + Math.random() * 0.22;
+      slot.baseScale = 0.55 + Math.random() * 0.7;
+
+      this.scratchDir.copy(slot.vel);
+      if (this.scratchDir.lengthSq() > 0.001) {
+        this.scratchDir.normalize();
+        slot.quat.setFromUnitVectors(this.up, this.scratchDir);
+      } else {
+        slot.quat.identity();
       }
-      bit.group.add(mesh);
-      this.sparks.push({
-        mesh,
-        parent: bit.group,
-        vel,
-        spin: new Vector3(
-          (Math.random() - 0.5) * 14,
-          (Math.random() - 0.5) * 14,
-          (Math.random() - 0.5) * 14,
-        ),
-        age: 0,
-        life: 0.32 + Math.random() * 0.22,
-      });
+      this.scratchScale.setScalar(slot.baseScale);
+      this.scratchMatrix.compose(slot.pos, slot.quat, this.scratchScale);
+      this.sparksMesh.setMatrixAt(idx, this.scratchMatrix);
+      this.sparksMesh.setColorAt(idx, slot.color);
     }
+    if (!spawned) return;
+    this.sparksMesh.count = this.sparkCount;
+    this.sparksMesh.instanceMatrix.needsUpdate = true;
+    if (this.sparksMesh.instanceColor) this.sparksMesh.instanceColor.needsUpdate = true;
   }
 
   tickSparks(dt: number): void {
-    for (let i = this.sparks.length - 1; i >= 0; i -= 1) {
-      const spark = this.sparks[i];
-      if (!spark) continue;
-      spark.age += dt;
-      const t = spark.age / spark.life;
-      if (!spark.mesh.parent || t >= 1) {
-        this.dropSpark(spark);
-        this.sparks.splice(i, 1);
+    if (this.sparkCount === 0) return;
+    if (!this.sparksMesh.parent || !this.sparksMesh.parent.parent) {
+      this.clearSparks();
+      return;
+    }
+    const matArr = this.sparksMesh.instanceMatrix.array as Float32Array;
+    const colArr = this.sparksMesh.instanceColor?.array as Float32Array | undefined;
+    let colorDirty = false;
+    for (let i = this.sparkCount - 1; i >= 0; i -= 1) {
+      const slot = this.sparkPool[i]!;
+      slot.age += dt;
+      const t = slot.age / slot.life;
+      if (t >= 1) {
+        this.sparkCount -= 1;
+        const lastIdx = this.sparkCount;
+        if (i < lastIdx) {
+          const last = this.sparkPool[lastIdx]!;
+          this.sparkPool[i] = last;
+          this.sparkPool[lastIdx] = slot;
+          matArr.copyWithin(i * 16, lastIdx * 16, lastIdx * 16 + 16);
+          if (colArr) {
+            colArr.copyWithin(i * 3, lastIdx * 3, lastIdx * 3 + 3);
+            colorDirty = true;
+          }
+        }
         continue;
       }
-      spark.vel.y -= 7.5 * dt;
-      spark.mesh.position.addScaledVector(spark.vel, dt);
-      spark.mesh.rotateX(spark.spin.x * dt);
-      spark.mesh.rotateY(spark.spin.y * dt);
-      spark.mesh.rotateZ(spark.spin.z * dt);
-      const fade = 1 - t * t;
-      spark.mesh.scale.setScalar(Math.max(0.05, (0.55 + fade * 0.7) * (1 - t * 0.55)));
-      if (spark.mesh.material instanceof MeshBasicMaterial) spark.mesh.material.opacity = fade;
+      slot.vel.y -= 7.5 * dt;
+      slot.pos.addScaledVector(slot.vel, dt);
+      this.scratchEuler.set(slot.spin.x * dt, slot.spin.y * dt, slot.spin.z * dt);
+      this.scratchQuat.setFromEuler(this.scratchEuler);
+      slot.quat.multiply(this.scratchQuat);
+      const lifeLeft = Math.max(0, 1 - t);
+      const s = Math.max(0.03, slot.baseScale * (0.25 + 0.75 * lifeLeft));
+      this.scratchScale.setScalar(s);
+      this.scratchMatrix.compose(slot.pos, slot.quat, this.scratchScale);
+      this.sparksMesh.setMatrixAt(i, this.scratchMatrix);
+    }
+    this.sparksMesh.count = this.sparkCount;
+    this.sparksMesh.instanceMatrix.needsUpdate = true;
+    if (colorDirty && this.sparksMesh.instanceColor) {
+      this.sparksMesh.instanceColor.needsUpdate = true;
     }
   }
 
-  dropSpark(spark: Spark): void {
-    spark.parent.remove(spark.mesh);
-    if (spark.mesh.material instanceof MeshBasicMaterial) spark.mesh.material.dispose();
-  }
-
   clearSparks(): void {
-    for (const spark of this.sparks) this.dropSpark(spark);
-    this.sparks.length = 0;
+    this.sparkCount = 0;
+    this.sparksMesh.count = 0;
+    this.sparksMesh.removeFromParent();
   }
 
   tickFireworks(dt: number): void {
@@ -393,6 +574,10 @@ export class BoardEffects {
     if (!meadow) {
       this.clearFireworks();
       return;
+    }
+    if (this.fireworksMesh.parent !== meadow) {
+      if (this.fireworkCount > 0) this.clearFireworks();
+      meadow.add(this.fireworksMesh);
     }
     this.fireworkCooldown -= dt;
     if (this.fireworkCooldown <= 0) {
@@ -402,95 +587,119 @@ export class BoardEffects {
       this.fireworkCooldown = (0.12 + Math.random() * 0.28) / density;
       if (Math.random() < 0.45 + density * 0.1) this.fireworkCooldown *= 0.35;
     }
-    for (let i = this.fireworks.length - 1; i >= 0; i -= 1) {
-      const bit = this.fireworks[i];
-      if (!bit) continue;
-      bit.age += dt;
-      const t = bit.age / bit.life;
-      if (!bit.mesh.parent || t >= 1) {
-        this.dropFirework(bit);
-        this.fireworks.splice(i, 1);
+    if (this.fireworkCount === 0) return;
+    const matArr = this.fireworksMesh.instanceMatrix.array as Float32Array;
+    const colArr = this.fireworksMesh.instanceColor?.array as Float32Array | undefined;
+    let colorDirty = false;
+    for (let i = this.fireworkCount - 1; i >= 0; i -= 1) {
+      const slot = this.fireworkPool[i]!;
+      slot.age += dt;
+      const t = slot.age / slot.life;
+      if (t >= 1) {
+        this.fireworkCount -= 1;
+        const lastIdx = this.fireworkCount;
+        if (i < lastIdx) {
+          const last = this.fireworkPool[lastIdx]!;
+          this.fireworkPool[i] = last;
+          this.fireworkPool[lastIdx] = slot;
+          matArr.copyWithin(i * 16, lastIdx * 16, lastIdx * 16 + 16);
+          if (colArr) {
+            colArr.copyWithin(i * 3, lastIdx * 3, lastIdx * 3 + 3);
+            colorDirty = true;
+          }
+        }
         continue;
       }
-      bit.vel.y -= bit.gravity * dt;
-      bit.vel.multiplyScalar(Math.max(0, 1 - bit.drag * dt));
-      bit.mesh.position.addScaledVector(bit.vel, dt);
-      bit.mesh.rotateX(bit.spin.x * dt);
-      bit.mesh.rotateY(bit.spin.y * dt);
-      bit.mesh.rotateZ(bit.spin.z * dt);
+      slot.vel.y -= slot.gravity * dt;
+      slot.vel.multiplyScalar(Math.max(0, 1 - slot.drag * dt));
+      slot.pos.addScaledVector(slot.vel, dt);
+      this.scratchEuler.set(slot.spin.x * dt, slot.spin.y * dt, slot.spin.z * dt);
+      this.scratchQuat.setFromEuler(this.scratchEuler);
+      slot.quat.multiply(this.scratchQuat);
       const fade = 1 - t * t;
-      bit.mesh.scale.setScalar(Math.max(0.04, bit.baseScale * (0.65 + fade * 0.55)));
-      if (bit.mesh.material instanceof MeshBasicMaterial) bit.mesh.material.opacity = fade;
+      const s = Math.max(0.02, slot.baseScale * (0.15 + fade * 0.85));
+      this.scratchScale.setScalar(s);
+      this.scratchMatrix.compose(slot.pos, slot.quat, this.scratchScale);
+      this.fireworksMesh.setMatrixAt(i, this.scratchMatrix);
+    }
+    this.fireworksMesh.count = this.fireworkCount;
+    this.fireworksMesh.instanceMatrix.needsUpdate = true;
+    if (colorDirty && this.fireworksMesh.instanceColor) {
+      this.fireworksMesh.instanceColor.needsUpdate = true;
     }
   }
 
   launchFirework(meadow: Group): void {
     const tower = this.tower;
     if (!tower) return;
+    if (this.fireworksMesh.parent !== meadow) {
+      if (this.fireworkCount > 0) this.clearFireworks();
+      meadow.add(this.fireworksMesh);
+    }
     const span = Math.max(tower.width, tower.depth) * MEADOW_SPAN_MULT;
     const x = (Math.random() - 0.5) * span * 1.55;
     const y = span * (0.14 + Math.random() * 0.34);
     const z = -span * (0.12 + Math.random() * 0.55);
     const palette = this.fireworkColors;
     const main = palette[Math.floor(Math.random() * Math.max(1, palette.length - 1))] ?? palette[0]!;
-    const colors = Math.random() < 0.55
-      ? [main, palette[Math.floor(Math.random() * palette.length)] ?? main, "#ffffff"]
-      : [main, main, "#ffffff"];
+    const c0 = main;
+    const c1 = Math.random() < 0.55 ? (palette[Math.floor(Math.random() * palette.length)] ?? main) : main;
+    const c2 = "#ffffff";
     const count = 48 + Math.floor(Math.random() * 36);
     const burst = 2.8 + Math.random() * 3.4;
+    let spawned = false;
     for (let i = 0; i < count; i += 1) {
-      const color = colors[i % colors.length] ?? main;
-      const mat = new MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 1,
-        depthWrite: false,
-        toneMapped: false,
-      });
-      const mesh = new Mesh(this.sparkGeometry, mat);
-      mesh.position.set(x, y, z);
-      mesh.renderOrder = 4;
+      if (this.fireworkCount >= MAX_FIREWORKS) break;
+      const idx = this.fireworkCount;
+      const slot = this.fireworkPool[idx]!;
+      this.fireworkCount += 1;
+      spawned = true;
+
+      const mod = i % 3;
+      slot.color.set(mod === 0 ? c0 : mod === 1 ? c1 : c2);
+      slot.pos.set(x, y, z);
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       const speed = burst * (0.55 + Math.random() * 0.7);
-      const vel = new Vector3(
-        Math.sin(phi) * Math.cos(theta) * speed,
+      const sinPhi = Math.sin(phi);
+      slot.vel.set(
+        sinPhi * Math.cos(theta) * speed,
         Math.cos(phi) * speed,
-        Math.sin(phi) * Math.sin(theta) * speed,
+        sinPhi * Math.sin(theta) * speed,
       );
-      const baseScale = 0.7 + Math.random() * 0.9;
-      mesh.scale.setScalar(baseScale);
-      const dir = vel.clone().normalize();
-      if (dir.lengthSq() > 0.001) {
-        mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), dir);
-      }
-      meadow.add(mesh);
-      this.fireworks.push({
-        mesh,
-        parent: meadow,
-        vel,
-        spin: new Vector3(
-          (Math.random() - 0.5) * 10,
-          (Math.random() - 0.5) * 10,
-          (Math.random() - 0.5) * 10,
-        ),
-        age: 0,
-        life: 0.85 + Math.random() * 0.7,
-        gravity: 1.6 + Math.random() * 1.4,
-        drag: 0.55 + Math.random() * 0.7,
-        baseScale,
-      });
-    }
-  }
+      slot.spin.set(
+        (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 10,
+      );
+      slot.age = 0;
+      slot.life = 0.85 + Math.random() * 0.7;
+      slot.gravity = 1.6 + Math.random() * 1.4;
+      slot.drag = 0.55 + Math.random() * 0.7;
+      slot.baseScale = 0.7 + Math.random() * 0.9;
 
-  dropFirework(bit: FireworkBit): void {
-    bit.parent.remove(bit.mesh);
-    if (bit.mesh.material instanceof MeshBasicMaterial) bit.mesh.material.dispose();
+      this.scratchDir.copy(slot.vel);
+      if (this.scratchDir.lengthSq() > 0.001) {
+        this.scratchDir.normalize();
+        slot.quat.setFromUnitVectors(this.up, this.scratchDir);
+      } else {
+        slot.quat.identity();
+      }
+      this.scratchScale.setScalar(slot.baseScale);
+      this.scratchMatrix.compose(slot.pos, slot.quat, this.scratchScale);
+      this.fireworksMesh.setMatrixAt(idx, this.scratchMatrix);
+      this.fireworksMesh.setColorAt(idx, slot.color);
+    }
+    if (!spawned) return;
+    this.fireworksMesh.count = this.fireworkCount;
+    this.fireworksMesh.instanceMatrix.needsUpdate = true;
+    if (this.fireworksMesh.instanceColor) this.fireworksMesh.instanceColor.needsUpdate = true;
   }
 
   clearFireworks(): void {
-    for (const bit of this.fireworks) this.dropFirework(bit);
-    this.fireworks.length = 0;
+    this.fireworkCount = 0;
+    this.fireworksMesh.count = 0;
+    this.fireworksMesh.removeFromParent();
     this.fireworkCooldown = 0;
     this.fireworkDensity = 1;
   }
@@ -501,82 +710,93 @@ export class BoardEffects {
       this.clearRain();
       return;
     }
+    if (this.rainMesh.parent !== meadow) {
+      if (this.rainCount > 0) this.clearRain();
+      meadow.add(this.rainMesh);
+    }
     this.rainCooldown -= dt;
     if (this.rainCooldown <= 0) {
       const drops = 10 + Math.floor(Math.random() * 14);
       for (let i = 0; i < drops; i += 1) this.spawnRaindrop(meadow);
       this.rainCooldown = 0.04 + Math.random() * 0.06;
     }
-    for (let i = this.raindrops.length - 1; i >= 0; i -= 1) {
-      const bit = this.raindrops[i];
-      if (!bit) continue;
-      bit.age += dt;
-      const t = bit.age / bit.life;
-      if (!bit.mesh.parent || t >= 1 || bit.mesh.position.y < -0.2) {
-        this.dropRaindrop(bit);
-        this.raindrops.splice(i, 1);
+    if (this.rainCount === 0) return;
+    const matArr = this.rainMesh.instanceMatrix.array as Float32Array;
+    for (let i = this.rainCount - 1; i >= 0; i -= 1) {
+      const slot = this.rainPool[i]!;
+      slot.age += dt;
+      const t = slot.age / slot.life;
+      if (t >= 1 || slot.pos.y < -0.2) {
+        this.rainCount -= 1;
+        const lastIdx = this.rainCount;
+        if (i < lastIdx) {
+          const last = this.rainPool[lastIdx]!;
+          this.rainPool[i] = last;
+          this.rainPool[lastIdx] = slot;
+          matArr.copyWithin(i * 16, lastIdx * 16, lastIdx * 16 + 16);
+        }
         continue;
       }
-      bit.mesh.position.addScaledVector(bit.vel, dt);
+      slot.pos.addScaledVector(slot.vel, dt);
       const fade = t < 0.75 ? 0.55 + (1 - t) * 0.35 : (1 - t) * 2.2;
-      bit.mesh.scale.setScalar(Math.max(0.08, bit.baseScale * (0.85 + fade * 0.2)));
-      if (bit.mesh.material instanceof MeshBasicMaterial) {
-        bit.mesh.material.opacity = Math.max(0, Math.min(0.85, fade));
-      }
+      const mul = Math.max(0.08, 0.85 + fade * 0.2);
+      this.scratchScale.set(slot.scaleX * mul, slot.baseScale * mul, slot.scaleZ * mul);
+      this.scratchMatrix.compose(slot.pos, slot.quat, this.scratchScale);
+      this.rainMesh.setMatrixAt(i, this.scratchMatrix);
     }
+    this.rainMesh.count = this.rainCount;
+    this.rainMesh.instanceMatrix.needsUpdate = true;
   }
 
   spawnRaindrop(meadow: Group): void {
     const tower = this.tower;
     if (!tower) return;
+    if (this.rainMesh.parent !== meadow) {
+      if (this.rainCount > 0) this.clearRain();
+      meadow.add(this.rainMesh);
+    }
+    if (this.rainCount >= MAX_RAINDROPS) return;
+    const idx = this.rainCount;
+    const slot = this.rainPool[idx]!;
+    this.rainCount += 1;
+
     const span = Math.max(tower.width, tower.depth) * MEADOW_SPAN_MULT;
-    const x = (Math.random() - 0.5) * span * 1.35;
-    const y = span * (0.55 + Math.random() * 0.55);
-    const z = (Math.random() - 0.5) * span * 1.15 - span * 0.08;
-    const palette = this.rainColors;
-    const color = palette[Math.floor(Math.random() * palette.length)] ?? "#9eb0c4";
-    const mat = new MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const mesh = new Mesh(this.rainGeometry, mat);
-    mesh.position.set(x, y, z);
-    mesh.renderOrder = 4;
+    slot.pos.set(
+      (Math.random() - 0.5) * span * 1.35,
+      span * (0.55 + Math.random() * 0.55),
+      (Math.random() - 0.5) * span * 1.15 - span * 0.08,
+    );
     const wind = 0.35 + Math.random() * 0.55;
     const fall = 7.5 + Math.random() * 5.5;
-    const vel = new Vector3(
+    slot.vel.set(
       -wind * (0.7 + Math.random() * 0.6),
       -fall,
       wind * 0.15 * (Math.random() - 0.5),
     );
-    const baseScale = 0.75 + Math.random() * 1.1;
-    mesh.scale.set(0.55 + Math.random() * 0.5, baseScale, 0.55 + Math.random() * 0.5);
-    const dir = vel.clone().normalize();
-    if (dir.lengthSq() > 0.001) {
-      mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), dir);
-    }
-    meadow.add(mesh);
-    this.raindrops.push({
-      mesh,
-      parent: meadow,
-      vel,
-      age: 0,
-      life: 1.1 + Math.random() * 0.7,
-      baseScale,
-    });
-  }
+    slot.age = 0;
+    slot.life = 1.1 + Math.random() * 0.7;
+    slot.scaleX = 0.55 + Math.random() * 0.5;
+    slot.baseScale = 0.75 + Math.random() * 1.1;
+    slot.scaleZ = 0.55 + Math.random() * 0.5;
 
-  dropRaindrop(bit: RainBit): void {
-    bit.parent.remove(bit.mesh);
-    if (bit.mesh.material instanceof MeshBasicMaterial) bit.mesh.material.dispose();
+    this.scratchDir.copy(slot.vel);
+    if (this.scratchDir.lengthSq() > 0.001) {
+      this.scratchDir.normalize();
+      slot.quat.setFromUnitVectors(this.up, this.scratchDir);
+    } else {
+      slot.quat.identity();
+    }
+    this.scratchScale.set(slot.scaleX, slot.baseScale, slot.scaleZ);
+    this.scratchMatrix.compose(slot.pos, slot.quat, this.scratchScale);
+    this.rainMesh.setMatrixAt(idx, this.scratchMatrix);
+    this.rainMesh.count = this.rainCount;
+    this.rainMesh.instanceMatrix.needsUpdate = true;
   }
 
   clearRain(): void {
-    for (const bit of this.raindrops) this.dropRaindrop(bit);
-    this.raindrops.length = 0;
+    this.rainCount = 0;
+    this.rainMesh.count = 0;
+    this.rainMesh.removeFromParent();
     this.rainCooldown = 0;
   }
 
@@ -598,7 +818,7 @@ export class BoardEffects {
     const sx = (piece.hx * 2) / cols;
     const sy = (piece.hy * 2) / rows;
     const sz = (piece.hz * 2) / depth;
-    const blast = this.ball.position.clone();
+    const blast = this.ball.position;
     for (let ix = 0; ix < cols; ix += 1) {
       for (let iy = 0; iy < rows; iy += 1) {
         for (let iz = 0; iz < depth; iz += 1) {
@@ -610,21 +830,24 @@ export class BoardEffects {
           mat.transparent = true;
           mat.opacity = 1;
           const mesh = new Mesh(geo, mat);
-          const local = new Vector3(
+          this.scratchVec.set(
             piece.x + ox * piece.hx * 2,
             piece.y + floorY + oy * piece.hy * 2,
             piece.z + oz * piece.hz * 2,
           );
-          mesh.position.copy(local.applyQuaternion(boardQuat));
+          mesh.position.copy(this.scratchVec.applyQuaternion(boardQuat));
           mesh.quaternion.copy(boardQuat);
-          const away = mesh.position.clone().sub(blast);
+          const away = this.scratchDir.copy(mesh.position).sub(blast);
           if (away.lengthSq() < 0.0001) {
             away.set(ox + 0.001, 0.4, oz + 0.001);
           }
           away.normalize();
           const speed = 2.2 + Math.random() * 2.8;
-          const vel = away.multiplyScalar(speed);
-          vel.y += 1.4 + Math.random() * 1.8;
+          const vel = new Vector3(
+            away.x * speed,
+            away.y * speed + 1.4 + Math.random() * 1.8,
+            away.z * speed,
+          );
           const spin = new Vector3(
             (Math.random() - 0.5) * 14,
             (Math.random() - 0.5) * 14,
@@ -652,8 +875,8 @@ export class BoardEffects {
     mat.transparent = true;
     mat.opacity = 1;
     const mesh = new Mesh(geo, mat);
-    const local = new Vector3(piece.x, piece.y + floorY, piece.z);
-    mesh.position.copy(local.applyQuaternion(boardQuat));
+    this.scratchVec.set(piece.x, piece.y + floorY, piece.z);
+    mesh.position.copy(this.scratchVec.applyQuaternion(boardQuat));
     mesh.quaternion.copy(boardQuat);
     const hx = hatch?.x ?? 0;
     const hz = hatch?.z ?? 0;

@@ -92,6 +92,7 @@ export class HomeMenu {
     } else {
       this.introT = this.mode === "main" ? 0 : 1;
     }
+    this.ctx.dirty = true;
   }
 
   /** Switch main/tower mode. Returns false when unchanged. */
@@ -100,6 +101,7 @@ export class HomeMenu {
     this.mode = mode;
     this.hover = null;
     this.introT = 1;
+    this.ctx.dirty = true;
     return true;
   }
 
@@ -107,6 +109,7 @@ export class HomeMenu {
   setHover(action: PlayHudHomeAction | null): void {
     if (this.hover === action) return;
     this.hover = action;
+    this.ctx.dirty = true;
   }
 
   /** Hit-test a home menu CTA in CSS client coordinates. */
@@ -124,6 +127,21 @@ export class HomeMenu {
     return null;
   }
 
+  isAnimating(reduceMotion: boolean): boolean {
+    if (!this.isOpen) return false;
+    if (this.introT < 1) return true;
+    if (reduceMotion) return false;
+    if (this.titlePlate?.root.visible) return true;
+    const homeActions = this.mode === "tower" ? TOWER_HOME_ACTIONS : HOME_ACTIONS;
+    for (let i = 0; i < this.btnRows.length; i += 1) {
+      const row = this.btnRows[i];
+      const action = homeActions[i];
+      if (!row || !action || !row.visible) continue;
+      return true;
+    }
+    return false;
+  }
+
   /** Intro progress plus idle bob / hover scale. */
   tick(dt: number, reduceMotion: boolean): void {
     if (!this.isOpen) return;
@@ -136,8 +154,13 @@ export class HomeMenu {
         this.applyIntro(this.introT);
       }
       if (prevIntro < 1 && this.introT >= 1) this.ctx.layoutDirty = true;
+      this.ctx.dirty = true;
     }
-    if (reduceMotion || this.introT < 1) return;
+    if (this.introT < 1) return;
+    if (reduceMotion) {
+      if (this.settleReducedMotion()) this.ctx.dirty = true;
+      return;
+    }
     const u = this.ctx.designScale();
     const now = performance.now();
     if (this.titlePlate?.root.visible) {
@@ -159,10 +182,39 @@ export class HomeMenu {
       row.position.y = baseY + bob;
       const target = hover ? 1.08 : 1;
       const cur = (row.userData.scale as number) ?? 1;
-      const next = cur + (target - cur) * Math.min(1, dt * 14);
+      const diff = target - cur;
+      const next = Math.abs(diff) <= 1e-3 ? target : cur + diff * Math.min(1, dt * 14);
       row.userData.scale = next;
       row.scale.setScalar(next);
     }
+  }
+
+  private settleReducedMotion(): boolean {
+    let changed = false;
+    if (this.titlePlate?.root.visible) {
+      if (this.titlePlate.root.rotation.x !== -0.08 || this.titlePlate.root.rotation.y !== 0.04) {
+        this.titlePlate.root.rotation.x = -0.08;
+        this.titlePlate.root.rotation.y = 0.04;
+        changed = true;
+      }
+    }
+    const homeActions = this.mode === "tower" ? TOWER_HOME_ACTIONS : HOME_ACTIONS;
+    for (let i = 0; i < this.btnRows.length; i += 1) {
+      const row = this.btnRows[i];
+      const action = homeActions[i];
+      if (!row || !action || !row.visible) continue;
+      if (typeof row.userData.baseY === "number" && row.position.y !== row.userData.baseY) {
+        row.position.y = row.userData.baseY;
+        changed = true;
+      }
+      const cur = (row.userData.scale as number) ?? 1;
+      if (cur !== 1 || row.scale.x !== 1) {
+        row.userData.scale = 1;
+        row.scale.setScalar(1);
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /** Re-apply the in-flight CTA intro after a relayout. */

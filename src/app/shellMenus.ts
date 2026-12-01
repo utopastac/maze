@@ -3,7 +3,7 @@ import type { AppRoute } from "../core/route.ts";
 import type { Tower } from "../core/tower.ts";
 import type { HomeViewMode } from "../render/homeEnterConstants.ts";
 import type { PlayHud, PlayHudHomeAction } from "../render/playHud.ts";
-import type { LevelEditor, EditorMode } from "../ui/editor.ts";
+import type { EditorController, EditorMode } from "../ui/lazyEditor.ts";
 import type { Home } from "../ui/home.ts";
 import type { Hud } from "../ui/hud.ts";
 import type { LevelSelect } from "../ui/levelSelect.ts";
@@ -21,7 +21,7 @@ export type ShellMenuViews = {
   intro: TowerIntro;
   pause: TowerPause;
   settings: SettingsPanel;
-  editor: LevelEditor;
+  editor: EditorController;
   picker: LevelSelect;
   library: SavedLevelsPanel;
   hud: Hud;

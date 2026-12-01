@@ -1,4 +1,5 @@
 import { AUTHORED_FLOORS } from "./authoredFloors.ts";
+import { scrubCollectibleLists } from "./collectibles.ts";
 import { decorateMaze } from "./decorate.ts";
 import {
   MAZE_MAX,
@@ -90,45 +91,12 @@ function chainCampaignFloors(floors: CampaignFloor[]): void {
       maze.holes = maze.holes.filter((hole) => !same(hole, maze.hatch as GridPoint));
       maze.tiles = maze.tiles.filter((tile) => !same(tile, maze.hatch as GridPoint));
     }
-    maze.hearts = maze.hearts.filter(
-      (heart) => !same(heart, maze.start) && !same(heart, maze.goal)
-        && !(maze.hatch && same(heart, maze.hatch))
-        && !maze.holes.some((hole) => same(hole, heart))
-        && maze.tiles.every((tile) => tile.kind !== "block" || !same(tile, heart)),
-    );
-    maze.coins = maze.coins.filter(
-      (coin) => !same(coin, maze.start) && !same(coin, maze.goal)
-        && !(maze.hatch && same(coin, maze.hatch))
-        && !maze.holes.some((hole) => same(hole, coin))
-        && maze.tiles.every((tile) => tile.kind !== "block" || !same(tile, coin))
-        && !maze.hearts.some((heart) => same(heart, coin)),
-    );
-    maze.stars = maze.stars.filter(
-      (star) => !same(star, maze.start) && !same(star, maze.goal)
-        && !(maze.hatch && same(star, maze.hatch))
-        && !maze.holes.some((hole) => same(hole, star))
-        && maze.tiles.every((tile) => tile.kind !== "block" || !same(tile, star))
-        && !maze.hearts.some((heart) => same(heart, star))
-        && !maze.coins.some((coin) => same(coin, star)),
-    );
-    maze.wings = maze.wings.filter(
-      (wing) => !same(wing, maze.start) && !same(wing, maze.goal)
-        && !(maze.hatch && same(wing, maze.hatch))
-        && !maze.holes.some((hole) => same(hole, wing))
-        && maze.tiles.every((tile) => tile.kind !== "block" || !same(tile, wing))
-        && !maze.hearts.some((heart) => same(heart, wing))
-        && !maze.coins.some((coin) => same(coin, wing))
-        && !maze.stars.some((star) => same(star, wing)),
-    );
-    maze.ghosts = maze.ghosts.filter(
-      (ghost) => !same(ghost, maze.start) && !same(ghost, maze.goal)
-        && !(maze.hatch && same(ghost, maze.hatch))
-        && !maze.holes.some((hole) => same(hole, ghost))
-        && maze.tiles.every((tile) => tile.kind !== "block" || !same(tile, ghost))
-        && !maze.hearts.some((heart) => same(heart, ghost))
-        && !maze.coins.some((coin) => same(coin, ghost))
-        && !maze.stars.some((star) => same(star, ghost))
-        && !maze.wings.some((wing) => same(wing, ghost)),
+    scrubCollectibleLists(
+      maze,
+      (point) => !same(point, maze.start) && !same(point, maze.goal)
+        && !(maze.hatch && same(point, maze.hatch))
+        && !maze.holes.some((hole) => same(hole, point))
+        && maze.tiles.every((tile) => tile.kind !== "block" || !same(tile, point)),
     );
   }
 }

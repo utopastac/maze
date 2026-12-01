@@ -1,3 +1,4 @@
+import { filterCollectibles, scrubCollectibleLists } from "./collectibles.ts";
 import { decorateMaze } from "./decorate.ts";
 import {
   carveFloor,
@@ -150,11 +151,7 @@ export function addFloor(tower: Tower): Tower {
   above.hatch = landing;
   above.holes = above.holes.filter((hole) => !same(hole, landing));
   above.tiles = above.tiles.filter((tile) => !same(tile, landing));
-  above.hearts = above.hearts.filter((heart) => !same(heart, landing));
-  above.coins = above.coins.filter((coin) => !same(coin, landing));
-  above.stars = above.stars.filter((star) => !same(star, landing));
-  above.wings = above.wings.filter((wing) => !same(wing, landing));
-  above.ghosts = above.ghosts.filter((ghost) => !same(ghost, landing));
+  filterCollectibles(above, (point) => !same(point, landing));
   const floor = emptyFloor(above.cols, above.rows, landing);
   floor.theme = above.theme;
   if (typeof above.skyTheme === "number") floor.skyTheme = above.skyTheme;
@@ -181,11 +178,7 @@ export function setHatch(tower: Tower, floorIndex: number, cell: GridPoint): voi
   floor.goal = { c: cell.c, r: cell.r };
   floor.holes = floor.holes.filter((hole) => !same(hole, cell));
   floor.tiles = floor.tiles.filter((tile) => !same(tile, cell));
-  floor.hearts = floor.hearts.filter((heart) => !same(heart, cell));
-  floor.coins = floor.coins.filter((coin) => !same(coin, cell));
-  floor.stars = floor.stars.filter((star) => !same(star, cell));
-  floor.wings = floor.wings.filter((wing) => !same(wing, cell));
-  floor.ghosts = floor.ghosts.filter((ghost) => !same(ghost, cell));
+  filterCollectibles(floor, (point) => !same(point, cell));
   repairTower(tower);
 }
 
@@ -216,45 +209,12 @@ export function repairTower(tower: Tower): void {
     }
     floor.holes = floor.holes.filter((hole) => !same(hole, floor.start) && !same(hole, floor.goal));
     floor.tiles = floor.tiles.filter((tile) => !same(tile, floor.start) && !same(tile, floor.goal));
-    floor.hearts = floor.hearts.filter(
-      (heart) => !same(heart, floor.start) && !same(heart, floor.goal)
-        && !(floor.hatch && same(heart, floor.hatch))
-        && !floor.holes.some((hole) => same(hole, heart))
-        && floor.tiles.every((tile) => tile.kind !== "block" || !same(tile, heart)),
-    );
-    floor.coins = floor.coins.filter(
-      (coin) => !same(coin, floor.start) && !same(coin, floor.goal)
-        && !(floor.hatch && same(coin, floor.hatch))
-        && !floor.holes.some((hole) => same(hole, coin))
-        && floor.tiles.every((tile) => tile.kind !== "block" || !same(tile, coin))
-        && !floor.hearts.some((heart) => same(heart, coin)),
-    );
-    floor.stars = floor.stars.filter(
-      (star) => !same(star, floor.start) && !same(star, floor.goal)
-        && !(floor.hatch && same(star, floor.hatch))
-        && !floor.holes.some((hole) => same(hole, star))
-        && floor.tiles.every((tile) => tile.kind !== "block" || !same(tile, star))
-        && !floor.hearts.some((heart) => same(heart, star))
-        && !floor.coins.some((coin) => same(coin, star)),
-    );
-    floor.wings = floor.wings.filter(
-      (wing) => !same(wing, floor.start) && !same(wing, floor.goal)
-        && !(floor.hatch && same(wing, floor.hatch))
-        && !floor.holes.some((hole) => same(hole, wing))
-        && floor.tiles.every((tile) => tile.kind !== "block" || !same(tile, wing))
-        && !floor.hearts.some((heart) => same(heart, wing))
-        && !floor.coins.some((coin) => same(coin, wing))
-        && !floor.stars.some((star) => same(star, wing)),
-    );
-    floor.ghosts = floor.ghosts.filter(
-      (ghost) => !same(ghost, floor.start) && !same(ghost, floor.goal)
-        && !(floor.hatch && same(ghost, floor.hatch))
-        && !floor.holes.some((hole) => same(hole, ghost))
-        && floor.tiles.every((tile) => tile.kind !== "block" || !same(tile, ghost))
-        && !floor.hearts.some((heart) => same(heart, ghost))
-        && !floor.coins.some((coin) => same(coin, ghost))
-        && !floor.stars.some((star) => same(star, ghost))
-        && !floor.wings.some((wing) => same(wing, ghost)),
+    scrubCollectibleLists(
+      floor,
+      (point) => !same(point, floor.start) && !same(point, floor.goal)
+        && !(floor.hatch && same(point, floor.hatch))
+        && !floor.holes.some((hole) => same(hole, point))
+        && floor.tiles.every((tile) => tile.kind !== "block" || !same(tile, point)),
     );
   }
   setMaxHearts(tower, tower.maxHearts ?? 0);

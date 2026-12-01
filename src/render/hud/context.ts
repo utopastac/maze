@@ -59,6 +59,7 @@ export class HudContext {
   uiScale = 1;
   normalLook = false;
   layoutDirty = true;
+  dirty = true;
 
   constructor(canvas: HTMLCanvasElement, camera: PerspectiveCamera, assets: HudAssets) {
     this.canvas = canvas;
