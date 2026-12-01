@@ -26,7 +26,7 @@ const HATCH_REACH = (CELL - WALL) * 0.46;
 const BOOST_ACCEL = 34;
 const STICK_LIFT = 0.035;
 const STICK_SINK = 0.02;
-const CRUMBLE_HOLD = 0.7;
+const CRUMBLE_HOLD = 1.7;
 const CRUMBLE_REGEN = 5;
 /** Max tangent speed while on a switch plate (still a pause, not a drive-by). */
 const SWITCH_SPEED = 1.85;
@@ -563,7 +563,9 @@ export class Simulation {
     for (const piece of layout.pieces) {
       if (!isSolid(piece.kind)) continue;
       const guard = piece.kind === "frame" ? FRAME_GUARD : 0;
-      const desc = RAPIER.ColliderDesc.cuboid(piece.hx, piece.hy + guard / 2, piece.hz)
+      // Meshes abut at CELL/2; expand walkable colliders so seams never catch the ball.
+      const pad = walkableFloorPad(piece.kind);
+      const desc = RAPIER.ColliderDesc.cuboid(piece.hx + pad, piece.hy + guard / 2, piece.hz + pad)
         .setTranslation(piece.x, piece.y + guard / 2 + drop, piece.z);
       const collider = this.world.createCollider(desc, this.board);
       if (piece.kind === "ice") collider.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
@@ -694,6 +696,17 @@ export class Simulation {
     for (const surface of this.surfaces) {
       if (surface.floor === this.active && surface.cell === cell) surface.collider.setSensor(false);
     }
+  }
+
+  /** Instantly restore every broken crumble tile on the active floor. */
+  restoreCrumbleTiles(): void {
+    if (this.crumbleGone.size === 0 && this.crumbleTime.size === 0) return;
+    for (const surface of this.surfaces) {
+      if (surface.floor !== this.active) continue;
+      if (surface.cell && this.crumbleGone.has(surface.cell)) surface.collider.setSensor(false);
+    }
+    this.crumbleTime.clear();
+    this.crumbleGone.clear();
   }
 
   private applyHeart(id: string, local: Vec3): void {
@@ -1245,6 +1258,22 @@ export class Simulation {
     this.ball.linvel(this.lin);
     return this.lin.x * up.x + this.lin.y * up.y + this.lin.z * up.z;
   }
+}
+
+/** Extra collider extent past mesh half so abutting floor tiles still overlap in physics. */
+function walkableFloorPad(kind: PieceKind): number {
+  if (
+    kind === "floor" ||
+    kind === "start" ||
+    kind === "boost" ||
+    kind === "warp" ||
+    kind === "ice" ||
+    kind === "crumble" ||
+    kind === "switch"
+  ) {
+    return CELL_FLOOR_HALF - CELL / 2;
+  }
+  return 0;
 }
 
 function materialFor(kind: PieceKind, grip: number): { friction: number } {

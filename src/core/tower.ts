@@ -4,6 +4,7 @@ import {
   cloneMaze,
   deleteColumn,
   deleteRow,
+  emptyFloor,
   ensureMaze,
   insertColumn,
   insertRow,
@@ -154,9 +155,9 @@ export function addFloor(tower: Tower): Tower {
   above.stars = above.stars.filter((star) => !same(star, landing));
   above.wings = above.wings.filter((wing) => !same(wing, landing));
   above.ghosts = above.ghosts.filter((ghost) => !same(ghost, landing));
-  const seed = Math.floor(Math.random() * 0x7fffffff);
-  const floor = carveFloor(seed, above.cols, above.rows, landing);
-  decorateMaze(floor, seed ^ 0x85ebca6b, 0.45 + next.floors.length * 0.08);
+  const floor = emptyFloor(above.cols, above.rows, landing);
+  floor.theme = above.theme;
+  if (typeof above.skyTheme === "number") floor.skyTheme = above.skyTheme;
   next.floors.push(floor);
   repairTower(next);
   return next;

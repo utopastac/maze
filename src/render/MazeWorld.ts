@@ -21,6 +21,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
+  Quaternion,
   Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -28,7 +29,6 @@ import {
   Vector2,
   Vector3,
   type Material,
-  type Quaternion,
   type Texture,
   type WebGLRenderer,
 } from "three";
@@ -87,11 +87,13 @@ import { easeOutCubic } from "./easing.ts";
 import {
   MEADOW_CAM_SECS,
   PlayCameraGlance,
+  clampPlayFollowFocus,
   computePlayOrbitCamera,
   defaultMeadowY,
   placeHomeBackdropCamera,
   placeMeadowWinCamera,
   playAngleFromSettings,
+  playViewSpan,
   shownPlayAngle,
   shownPlayOrbit,
 } from "./playCamera.ts";
@@ -113,6 +115,7 @@ import {
   makeCrumbleMat,
   makeCrumbleWell,
   makeSpecialTileMat,
+  makeSwitchTileMat,
   makeVoidStarMat,
   crumbleChunks,
   toon,
@@ -187,6 +190,7 @@ export class MazeWorld {
   private readonly warpGateMats: MeshToonMaterial[];
   private readonly exitGateMat: MeshToonMaterial;
   private readonly switchCubeMats: MeshToonMaterial[];
+  private readonly switchFloorMats: MeshToonMaterial[];
   private readonly gateMeshes: Mesh[] = [];
   private readonly oneWayMeshes: Mesh[] = [];
   private readonly smashWalls: Mesh[] = [];
@@ -273,7 +277,14 @@ export class MazeWorld {
   private tower: TowerLayout | null = null;
   private settings: PlaySettings | null = null;
   private aspect = 1;
+  /** Board-local play-camera look focus (XZ follows the ball on large mazes). */
+  private focusX = 0;
   private focusY = 0;
+  private focusZ = 0;
+  /** Snap follow focus on the next aim tick (level load / enter play). */
+  private followSnap = true;
+  private readonly aimLocal = new Vector3();
+  private readonly aimInv = new Quaternion();
   private lastTime = 0;
   private story = STORY;
   private raised = 0;
@@ -319,7 +330,7 @@ export class MazeWorld {
       ice: makeSpecialTileMat("ice", "--maze-ice-mark", 0.1),
       crumble: makeCrumbleMat(),
       block: toon(token("--maze-block")),
-      switch: makeSpecialTileMat("switch", "--maze-switch-0", 0.12),
+      switch: makeSwitchTileMat(0),
       start: toon(token("--maze-start")),
       goal: makeSpecialTileMat("goal", "--maze-goal", 0.55),
       wall: toon(token("--maze-wall")),
@@ -531,6 +542,9 @@ export class MazeWorld {
       mat.depthWrite = false;
       return mat;
     });
+    this.switchFloorMats = Array.from({ length: SWITCH_COLOR_COUNT }, (_, index) =>
+      makeSwitchTileMat(index as 0 | 1 | 2 | 3 | 4 | 5),
+    );
     this.arrowGeometry = arrowGeometry();
     this.heartGeometry = makeHeartGeo();
     this.coinGeometry = makeCoinGeo();
@@ -598,8 +612,8 @@ export class MazeWorld {
     this.key.position.set(4.4, 12.8, 6.2);
     this.key.castShadow = true;
     this.key.shadow.mapSize.set(512, 512);
-    this.key.shadow.bias = -0.001;
-    this.key.shadow.normalBias = 0.06;
+    this.key.shadow.bias = -0.0005;
+    this.key.shadow.normalBias = 0.02;
     this.key.shadow.camera.near = 1;
     this.key.shadow.camera.far = 40;
     const fill = new DirectionalLight(token("--maze-sky"), 0.32);
@@ -698,7 +712,10 @@ export class MazeWorld {
     this.exitBreached = false;
     this.floorGroups.length = 0;
     this.frames.length = 0;
+    this.focusX = 0;
     this.focusY = 0;
+    this.focusZ = 0;
+    this.followSnap = true;
     this.board.position.set(0, 0, 0);
     layout.floors.forEach((floor, index) => {
       const group = this.makeFloor(floor, -index * layout.story);
@@ -836,7 +853,10 @@ export class MazeWorld {
     this.frames.length = 0;
     this.exitBreached = false;
     this.raised = 0;
+    this.focusX = 0;
     this.focusY = 0;
+    this.focusZ = 0;
+    this.followSnap = true;
     this.escaped = true;
     this.failed = false;
     this.homeBackdrop = true;
@@ -1882,6 +1902,7 @@ export class MazeWorld {
   private addPieces(parent: Group, pieces: Piece[], theme: FloorThemeId): Mesh | null {
     const surfaces = this.themeSurfaces.get(theme);
     const groups = new Map<PieceKind, BufferGeometry[]>();
+    const switchGroups = new Map<number, BufferGeometry[]>();
     for (const piece of pieces) {
       if (piece.kind === "void") {
         this.addVoidFloor(parent, piece);
@@ -1897,6 +1918,13 @@ export class MazeWorld {
         geo.rotateY(Math.atan2(-dir.x, -dir.z));
       }
       geo.translate(piece.x, piece.y, piece.z);
+      if (piece.kind === "switch") {
+        const tone = (piece.tone ?? 0) % SWITCH_COLOR_COUNT;
+        const list = switchGroups.get(tone) ?? [];
+        list.push(geo);
+        switchGroups.set(tone, list);
+        continue;
+      }
       const list = groups.get(piece.kind) ?? [];
       list.push(geo);
       groups.set(piece.kind, list);
@@ -1921,7 +1949,6 @@ export class MazeWorld {
         kind === "ice" ||
         kind === "crumble" ||
         kind === "block" ||
-        kind === "switch" ||
         kind === "grout" ||
         kind === "roof";
       if (kind === "goal") {
@@ -1936,6 +1963,18 @@ export class MazeWorld {
         mesh.userData.owned = true;
         this.trackGhostWall(mesh);
       }
+      parent.add(mesh);
+    }
+    for (const [tone, geos] of switchGroups) {
+      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos);
+      if (!merged) continue;
+      if (geos.length > 1) {
+        for (const geo of geos) geo.dispose();
+      }
+      const material = this.switchFloorMats[tone] ?? this.switchFloorMats[0]!;
+      const mesh = new Mesh(merged, material);
+      mesh.userData.pieceKind = "switch";
+      mesh.receiveShadow = true;
       parent.add(mesh);
     }
     return frame;
@@ -2136,8 +2175,8 @@ export class MazeWorld {
     this.key.intensity = 1.45;
     this.key.color.set("#fff6ea");
     this.key.position.set(4.4, 12.8, 6.2);
-    this.key.shadow.bias = -0.001;
-    this.key.shadow.normalBias = 0.06;
+    this.key.shadow.bias = -0.0005;
+    this.key.shadow.normalBias = 0.02;
     this.key.shadow.camera.near = 1;
   }
 
@@ -2410,14 +2449,23 @@ export class MazeWorld {
     shadow.top = range;
     shadow.bottom = -range;
     shadow.updateProjectionMatrix();
-    this.key.target.position.copy(this.enterCtl.look);
+    // Snap the shadow frustum to texel centers so BasicShadowMap does not swim while panning.
+    const look = this.enterCtl.look;
+    const texel = (range * 2) / this.key.shadow.mapSize.x;
+    this.key.target.position.set(
+      Math.round(look.x / texel) * texel,
+      Math.round(look.y / texel) * texel,
+      Math.round(look.z / texel) * texel,
+    );
   }
 
   /** Play-orbit eye/look for the current tower (includes board rise offset). */
   private computePlayCamera(outEye: Vector3, outLook: Vector3): void {
     computePlayOrbitCamera(outEye, outLook, {
       tower: this.tower,
+      focusX: this.focusX,
       focusY: this.focusY,
+      focusZ: this.focusZ,
       board: this.board,
       lowest: this.lowest(),
       escaped: this.escaped,
@@ -2849,10 +2897,17 @@ export class MazeWorld {
       mesh.visible = true;
       const progress = info?.progress ?? 0;
       const gone = info?.gone === true;
+      const wasGone = mesh.userData.wasGone === true;
       const apart = mesh.userData.apart as number;
       const target = gone ? 1 : 0;
-      const next = this.reduceMotion ? target : apart + (target - apart) * 0.18;
+      // Snap back when sim restores crumples (e.g. heart loss) — no slow rebuild.
+      const next = !gone && wasGone
+        ? 0
+        : this.reduceMotion
+          ? target
+          : apart + (target - apart) * 0.18;
       mesh.userData.apart = next;
+      mesh.userData.wasGone = gone;
       const warning = progress > 0 && !gone;
       const collapsing = gone || next > 0.02;
 
@@ -3034,15 +3089,39 @@ export class MazeWorld {
   }
 
   private tickAim(dt: number): void {
-    const inv = this.board.quaternion.clone().invert();
-    const localY = this.ball.position.clone().applyQuaternion(inv).y;
+    this.aimInv.copy(this.board.quaternion).invert();
+    this.aimLocal.copy(this.ball.position).applyQuaternion(this.aimInv);
+    const localY = this.aimLocal.y;
     const floor = this.escaped ? (this.gallery.meadow?.position.y ?? localY) : this.lowest();
     const rest = this.escaped ? floor : floor * 0.28;
-    const target = this.escaped
+    const targetY = this.escaped
       ? localY
       : Math.min(rest, Math.max(localY, floor));
-    const blend = this.reduceMotion ? 1 : 1 - Math.exp(-7 * dt);
-    this.focusY += (target - this.focusY) * blend;
+
+    const tower = this.tower;
+    const boardSpan = tower ? Math.max(tower.width, tower.depth) : 0;
+    const viewSpan = playViewSpan(boardSpan);
+    const follow = tower
+      ? clampPlayFollowFocus(
+        this.aimLocal.x,
+        this.aimLocal.z,
+        tower.width,
+        tower.depth,
+        viewSpan,
+      )
+      : { x: 0, z: 0 };
+
+    if (this.followSnap || this.reduceMotion) {
+      this.focusX = follow.x;
+      this.focusY = targetY;
+      this.focusZ = follow.z;
+      this.followSnap = false;
+      return;
+    }
+    const blend = 1 - Math.exp(-7 * dt);
+    this.focusX += (follow.x - this.focusX) * blend;
+    this.focusY += (targetY - this.focusY) * blend;
+    this.focusZ += (follow.z - this.focusZ) * blend;
   }
 
   private lowest(): number {

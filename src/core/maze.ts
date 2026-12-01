@@ -77,7 +77,7 @@ export interface Maze {
 export type WallAxis = "v" | "h";
 
 export const MAZE_MIN = 3;
-export const MAZE_MAX = 16;
+export const MAZE_MAX = 20;
 
 const DIRS = [
   { dc: 0, dr: -1, wall: Wall.north, opposite: Wall.south },
@@ -519,6 +519,35 @@ export function clearInterior(maze: Maze): void {
   maze.wings = [];
   maze.ghosts = [];
   maze.oneWays = [];
+}
+
+/** Open board with border walls only — start/goal separated after resize. */
+export function emptyFloor(
+  cols: number,
+  rows: number,
+  start: GridPoint = { c: 0, r: 0 },
+): Maze {
+  return resizeMaze(
+    {
+      cols: 1,
+      rows: 1,
+      walls: [[0]],
+      holes: [],
+      tiles: [],
+      hearts: [],
+      coins: [],
+      stars: [],
+      wings: [],
+      ghosts: [],
+      oneWays: [],
+      start: { c: start.c, r: start.r },
+      goal: { c: start.c, r: start.r },
+      hatch: null,
+      theme: DEFAULT_FLOOR_THEME,
+    },
+    cols,
+    rows,
+  );
 }
 
 export function interiorClosed(maze: Maze, axis: WallAxis, c: number, r: number): boolean {

@@ -987,7 +987,6 @@ export class App {
     const pitch = this.phase === "won" || this.phase === "lost" ? 0 : this.tilt.pitch;
     const roll = this.phase === "won" || this.phase === "lost" ? 0 : this.tilt.roll;
     const event = sim.update(dt, pitch, roll);
-    const pose = sim.pose();
     const pickedHearts = sim.takeHearts();
     const pickedCoins = sim.takeCoins();
     const pickedStars = sim.takeStars();
@@ -998,6 +997,14 @@ export class App {
     if (this.phase === "play" && pickedStars.length > 0) this.pickStars(pickedStars);
     if (this.phase === "play" && pickedWings.length > 0) this.pickWings(pickedWings);
     if (this.phase === "play" && pickedGhosts.length > 0) this.pickGhosts(pickedGhosts);
+    if (this.phase === "play" && event === "fell") this.drop();
+    else if (this.phase === "play" && event === "escape") this.beginEscape();
+    else if ((this.phase === "play" || this.phase === "escaping") && event === "goal") this.win();
+    else if (this.phase === "failing" && event === "fail") this.finishLose();
+    else if (this.phase === "play" && event === "descend") this.beginDescend();
+
+    // Pose after descend/escape so view.update does not shatter the new top hatch with a stale fall flag.
+    const pose = sim.pose();
     // After the hatch-burst frame, build the next campaign floor during the fall
     // so landing does not hitch on layout / mesh / collider creation.
     if (
@@ -1009,11 +1016,6 @@ export class App {
       this.campaignFallPrefetch = true;
       requestAnimationFrame(() => this.extendCampaign());
     }
-    if (this.phase === "play" && event === "fell") this.drop();
-    else if (this.phase === "play" && event === "escape") this.beginEscape();
-    else if ((this.phase === "play" || this.phase === "escaping") && event === "goal") this.win();
-    else if (this.phase === "failing" && event === "fail") this.finishLose();
-    else if (this.phase === "play" && event === "descend") this.beginDescend();
 
     if (this.running && this.phase !== "won" && this.phase !== "lost") this.seconds += dt;
     this.hud.setStats(this.seconds, this.drops);
@@ -1190,6 +1192,8 @@ export class App {
         this.beginFail();
         return;
       }
+      // Heart lost but run continues — put crumples back immediately.
+      this.sim?.restoreCrumbleTiles();
     }
     this.phase = "falling";
     this.sim?.hold();

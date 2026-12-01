@@ -172,7 +172,7 @@ export class TowerMap {
     this.steps.forEach((step, index) => {
       const floorIndex = this.windowStart + index;
       const cols = this.sizes[floorIndex] ?? MAZE_MAX;
-      // Absolute to maze max so a 7-wide floor stays narrower than a 16-wide one,
+      // Absolute to maze max so a 7-wide floor stays narrower than a 20-wide one,
       // even when every visible floor shares the same size.
       const span = Math.max(FLOOR_WIDTH_MIN_PCT, (cols / MAZE_MAX) * 100);
       step.style.width = `${span}%`;

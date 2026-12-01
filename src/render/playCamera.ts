@@ -1,5 +1,5 @@
 import { Quaternion, Vector3, type Object3D } from "three";
-import { MEADOW_DROP, type TowerLayout } from "../core/layout.ts";
+import { CELL, MEADOW_DROP, type TowerLayout } from "../core/layout.ts";
 import { clamp } from "../core/math.ts";
 import { SETTING_SPECS, type PlaySettings } from "../core/playSettings.ts";
 import { easeInOutCubic, easeInOutQuint, easeOutCubic, wrapDegrees } from "./easing.ts";
@@ -19,6 +19,13 @@ export const MEADOW_GLANCE_PITCH_MAX = 128;
 export const MEADOW_CAM_SECS = 1.25;
 export const MEADOW_EYE_MIN = 0.55;
 
+/**
+ * Max board cells framed on the long axis before the play camera stops fitting
+ * the whole maze and pans to follow the ball instead.
+ */
+export const PLAY_FOLLOW_CELLS = 10;
+export const PLAY_FOLLOW_SPAN = PLAY_FOLLOW_CELLS * CELL;
+
 export function playAngleFromSettings(settings: PlaySettings | null): number {
   return settings?.values.angle ?? 46.5;
 }
@@ -37,7 +44,10 @@ export function shownPlayOrbit(settings: PlaySettings | null, glanceDOrbit: numb
 
 export interface PlayOrbitCameraInput {
   tower: TowerLayout | null;
+  /** Board-local look focus (ball follow on large mazes; Y tracks floor/ball). */
+  focusX: number;
   focusY: number;
+  focusZ: number;
   board: Object3D;
   lowest: number;
   escaped: boolean;
@@ -49,6 +59,31 @@ export interface PlayOrbitCameraInput {
   fallbackEye: Vector3;
 }
 
+/** World span used to fit the play orbit — capped so tiles stay readable. */
+export function playViewSpan(boardSpan: number): number {
+  return Math.min(Math.max(boardSpan, 0), PLAY_FOLLOW_SPAN);
+}
+
+/**
+ * Clamp board-local XZ so the follow window stays over the maze when cropped.
+ * When the board fits in `viewSpan`, offsets collapse to 0 (centered framing).
+ */
+export function clampPlayFollowFocus(
+  ballLocalX: number,
+  ballLocalZ: number,
+  towerWidth: number,
+  towerDepth: number,
+  viewSpan: number,
+): { x: number; z: number } {
+  const maxX = Math.max(0, (towerWidth - viewSpan) * 0.5);
+  const maxZ = Math.max(0, (towerDepth - viewSpan) * 0.5);
+  // Collapse to +0 when the board fits so look-at stays exactly board-centered.
+  return {
+    x: maxX === 0 ? 0 : clamp(ballLocalX, -maxX, maxX),
+    z: maxZ === 0 ? 0 : clamp(ballLocalZ, -maxZ, maxZ),
+  };
+}
+
 /** Play-orbit eye/look for the current tower (includes board rise offset). */
 export function computePlayOrbitCamera(
   outEye: Vector3,
@@ -58,11 +93,15 @@ export function computePlayOrbitCamera(
   const tower = input.tower;
   if (!tower) {
     outEye.copy(input.fallbackEye);
-    outLook.set(0, input.focusY, 0);
+    outLook.set(input.focusX, input.focusY, input.focusZ);
     return;
   }
   const low = input.escaped ? 0 : input.lowest;
-  const span = Math.max(tower.width, tower.depth) + Math.abs(low) * 0.28;
+  const boardSpan = Math.max(tower.width, tower.depth);
+  const viewSpan = playViewSpan(boardSpan);
+  const cropped = boardSpan > PLAY_FOLLOW_SPAN + 1e-6;
+  // Multi-floor stack: lighter zoom-out when following, since focusY tracks the ball.
+  const span = viewSpan + Math.abs(low) * (cropped ? 0.12 : 0.28);
   const zoom = input.settings?.values.zoom ?? 1;
   const angle = (input.angleDeg * Math.PI) / 180;
   const orbit = (input.orbitDeg * Math.PI) / 180;
@@ -74,7 +113,7 @@ export function computePlayOrbitCamera(
   const fitted = Math.max(distForHeight, distForWidth) * 1.22;
   const radius = (fitted * Math.hypot(0.74, 0.7)) / Math.max(zoom, 0.2);
   const horizontal = radius * Math.cos(angle);
-  outLook.set(0, input.focusY, 0).applyQuaternion(input.board.quaternion);
+  outLook.set(input.focusX, input.focusY, input.focusZ).applyQuaternion(input.board.quaternion);
   const aim = span * 0.04;
   outLook.x += aim * Math.sin(orbit);
   outLook.z += aim * Math.cos(orbit);

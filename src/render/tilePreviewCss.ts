@@ -9,12 +9,15 @@ import {
   PREVIEW_TILES,
   specialTileTextureUrl,
   SPECIAL_TILES,
+  switchColorTextureUrl,
+  SWITCH_COLOR_TILES,
   themeFloorTextureUrl,
   warpColorTextureUrl,
   WARP_COLOR_TILES,
   type PickupTileId,
   type PreviewTileId,
   type SpecialTileId,
+  type SwitchColorTileId,
   type WarpColorTileId,
 } from "./tileTextures.ts";
 
@@ -37,6 +40,10 @@ const TILE_CSS_VAR: Record<SpecialTileId | PreviewTileId | PickupTileId | "crumb
 
 function warpColorCssVar(id: WarpColorTileId): string {
   return `--maze-warp-${id}-tex`;
+}
+
+function switchColorCssVar(id: SwitchColorTileId): string {
+  return `--maze-switch-${id}-tex`;
 }
 
 function themeFloorCssVar(id: FloorThemeId): string {
@@ -65,6 +72,11 @@ export function installTilePreviewCss(): void {
     const prop = warpColorCssVar(id);
     if (root.style.getPropertyValue(prop)) continue;
     root.style.setProperty(prop, `url("${warpColorTextureUrl(id)}")`);
+  }
+  for (const id of SWITCH_COLOR_TILES) {
+    const prop = switchColorCssVar(id);
+    if (root.style.getPropertyValue(prop)) continue;
+    root.style.setProperty(prop, `url("${switchColorTextureUrl(id)}")`);
   }
   for (const id of FLOOR_THEMES) {
     const prop = themeFloorCssVar(id);

@@ -61,8 +61,6 @@ import { saveLevel } from "../core/savedLevels.ts";
 import {
   copyText,
   formatAuthoredFloorLine,
-  parseLevelInput,
-  readText,
 } from "../core/share.ts";
 import {
   DEFAULT_FLOOR_THEME,
@@ -122,11 +120,16 @@ import {
   type EditorTool,
   type PaletteKind,
 } from "./editorTools.ts";
+import { EDITOR_TIPS, tipAttr, toolTip } from "./editorTips.ts";
 import { iconSvg, setPickupIcon, type CellMarkIcon, type IconName } from "./icons.ts";
-import { buttonClassAttr } from "./kit/index.ts";
+import { buttonClassAttr, installTooltips, setTip, type TooltipController } from "./kit/index.ts";
 import styles from "./editor.module.css";
 import { renderBoardDom } from "./editorBoardDom.ts";
 import { EditorDraftsPanel } from "./editorDraftsPanel.ts";
+import {
+  EditorGuidePanel,
+  hasSeenEditorGuide,
+} from "./editorGuide.ts";
 import { EditorHistory } from "./editorHistory.ts";
 import { EditorPhysicsPanel } from "./editorPhysicsPanel.ts";
 
@@ -249,6 +252,9 @@ export class LevelEditor {
   private readonly draftsRoot: HTMLElement;
   private readonly draftsList: HTMLElement;
   private readonly draftsPanel: EditorDraftsPanel;
+  private readonly guideRoot: HTMLElement;
+  private readonly guidePanel: EditorGuidePanel;
+  private readonly tips: TooltipController;
 
   constructor(root: HTMLElement, callbacks: EditorCallbacks) {
     installTilePreviewCss();
@@ -273,12 +279,12 @@ export class LevelEditor {
                 aria-label="Level name"
                 value="${DEFAULT_LEVEL_NAME}"
               />
-              <div class="${styles.heartsField}" data-share-only title="Hearts to complete the level">
+              <div class="${styles.heartsField}" data-share-only data-tip="${tipAttr(EDITOR_TIPS.hearts)}">
                 <span class="${styles.heartsIcon}" aria-hidden="true">${iconSvg("heart", 16)}</span>
                 <div class="${styles.stepper} ${styles.heartsStepper}">
-                  <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-hearts-delta="-1" aria-label="Fewer hearts">${iconSvg("minus")}</button>
+                  <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-hearts-delta="-1" aria-label="Fewer hearts" data-tip="${tipAttr(EDITOR_TIPS.heartsLess)}">${iconSvg("minus")}</button>
                   <span class="${styles.count}" data-heart-need>${DEFAULT_MAX_HEARTS}</span>
-                  <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-hearts-delta="1" aria-label="More hearts">${iconSvg("plus")}</button>
+                  <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-hearts-delta="1" aria-label="More hearts" data-tip="${tipAttr(EDITOR_TIPS.heartsMore)}">${iconSvg("plus")}</button>
                 </div>
               </div>
             </div>
@@ -300,27 +306,27 @@ export class LevelEditor {
           <div class="${styles.stage}">
             <header class="${styles.stageBar}">
               <div class="${styles.stageHistory}">
-                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-undo title="Undo (Ctrl+Z)" disabled>Undo</button>
-                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-redo title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-undo data-tip="${tipAttr(EDITOR_TIPS.undo)}" disabled>Undo</button>
+                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-redo data-tip="${tipAttr(EDITOR_TIPS.redo)}" disabled>Redo</button>
               </div>
               <div class="${styles.stageActions}">
-                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-paste title="Paste a model into the editor">${iconSvg("paste")}Paste</button>
-                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-copy data-campaign-only title="Copy a paste-ready line for authoredFloors.ts">${iconSvg("copy")}Copy model</button>
-                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-drafts data-campaign-only title="Load tower drafts from this device">${iconSvg("saved")}Drafts</button>
-                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-save title="Save this level to this device">${iconSvg("save")}Save</button>
-                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-share data-share-only>${iconSvg("share")}Share</button>
-                <button type="button" class="${buttonClassAttr("pill", "accent", styles.play)}" data-play>Play</button>
-                <button type="button" class="${buttonClassAttr("icon", "default", styles.close)}" data-close aria-label="Close editor">${iconSvg("close")}</button>
+                <button type="button" class="${buttonClassAttr("icon", "default", styles.infoBtn)}" data-guide aria-label="How the editor works" data-tip="${tipAttr(EDITOR_TIPS.guide)}">i</button>
+                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-copy data-campaign-only data-tip="${tipAttr(EDITOR_TIPS.copy)}">${iconSvg("copy")}Copy model</button>
+                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-drafts data-campaign-only data-tip="${tipAttr(EDITOR_TIPS.drafts)}">${iconSvg("saved")}Drafts</button>
+                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-save data-tip="${tipAttr(EDITOR_TIPS.saveShare)}">${iconSvg("save")}Save</button>
+                <button type="button" class="${buttonClassAttr("pill", "default", styles.headBtn)}" data-share data-share-only data-tip="${tipAttr(EDITOR_TIPS.share)}">${iconSvg("share")}Share</button>
+                <button type="button" class="${buttonClassAttr("pill", "accent", styles.play)}" data-play data-tip="${tipAttr(EDITOR_TIPS.play)}">Play</button>
+                <button type="button" class="${buttonClassAttr("icon", "default", styles.close)}" data-close aria-label="Close editor" data-tip="${tipAttr(EDITOR_TIPS.close)}">${iconSvg("close")}</button>
               </div>
             </header>
             <div class="${styles.stageBody}">
               <div class="${styles.stageTop}">
                 <div class="${styles.stageTopGroup}">
                   <label class="${styles.themeField}">
-                    <select class="${styles.themeSelect}" data-theme-select aria-label="Floor theme"></select>
+                    <select class="${styles.themeSelect}" data-theme-select aria-label="Floor theme" data-tip="${tipAttr(EDITOR_TIPS.theme)}"></select>
                   </label>
                   <label class="${styles.themeField}">
-                    <select class="${styles.themeSelect}" data-sky-select aria-label="Floor sky"></select>
+                    <select class="${styles.themeSelect}" data-sky-select aria-label="Floor sky" data-tip="${tipAttr(EDITOR_TIPS.sky)}"></select>
                   </label>
                   <div class="${styles.settingsField}" data-settings>
                     <button
@@ -331,7 +337,7 @@ export class LevelEditor {
                       aria-expanded="false"
                       aria-controls="editor-floor-settings"
                       aria-label="Floor settings"
-                      title="Settings"
+                      data-tip="${tipAttr(EDITOR_TIPS.settings)}"
                     >${iconSvg("settings")}</button>
                     <div
                       class="${styles.settingsPanel}"
@@ -341,7 +347,7 @@ export class LevelEditor {
                       role="dialog"
                       aria-label="Floor settings"
                     >
-                      <label class="${styles.settingsToggle}">
+                      <label class="${styles.settingsToggle}" data-tip="${tipAttr(EDITOR_TIPS.physics)}">
                         <span>Custom physics</span>
                         <input type="checkbox" data-physics-enable aria-label="Custom physics for this floor" />
                         <span class="${styles.switch}" aria-hidden="true"></span>
@@ -353,24 +359,24 @@ export class LevelEditor {
                     <div class="${styles.size}">
                       <span class="${styles.label}">Cols</span>
                       <div class="${styles.stepper}">
-                        <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-axis="cols" data-delta="-1" aria-label="Fewer columns" title="Fewer columns">${iconSvg("minus")}</button>
+                        <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-axis="cols" data-delta="-1" aria-label="Fewer columns" data-tip="${tipAttr(EDITOR_TIPS.colsLess)}">${iconSvg("minus")}</button>
                         <span class="${styles.count}" data-cols>7</span>
-                        <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-axis="cols" data-delta="1" aria-label="More columns" title="More columns">${iconSvg("plus")}</button>
+                        <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-axis="cols" data-delta="1" aria-label="More columns" data-tip="${tipAttr(EDITOR_TIPS.colsMore)}">${iconSvg("plus")}</button>
                       </div>
                     </div>
                     <div class="${styles.size}">
                       <span class="${styles.label}">Rows</span>
                       <div class="${styles.stepper}">
-                        <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-axis="rows" data-delta="-1" aria-label="Fewer rows" title="Fewer rows">${iconSvg("minus")}</button>
+                        <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-axis="rows" data-delta="-1" aria-label="Fewer rows" data-tip="${tipAttr(EDITOR_TIPS.rowsLess)}">${iconSvg("minus")}</button>
                         <span class="${styles.count}" data-rows>7</span>
-                        <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-axis="rows" data-delta="1" aria-label="More rows" title="More rows">${iconSvg("plus")}</button>
+                        <button type="button" class="${buttonClassAttr("icon", "default", styles.step)}" data-axis="rows" data-delta="1" aria-label="More rows" data-tip="${tipAttr(EDITOR_TIPS.rowsMore)}">${iconSvg("plus")}</button>
                       </div>
                     </div>
                   </div>
                 </div>
                 <div class="${styles.stageTopGroup}">
-                  <button type="button" class="${styles.stageBtn}" data-random>Random</button>
-                  <button type="button" class="${styles.stageBtn}" data-clear>Clear</button>
+                  <button type="button" class="${styles.stageBtn}" data-random data-tip="${tipAttr(EDITOR_TIPS.random)}">Random</button>
+                  <button type="button" class="${styles.stageBtn}" data-clear data-tip="${tipAttr(EDITOR_TIPS.clear)}">Clear</button>
                 </div>
               </div>
               <div class="${styles.boardWrap}" data-board-wrap>
@@ -382,10 +388,10 @@ export class LevelEditor {
                     <div class="${styles.rowRail}" data-row-rail role="toolbar" aria-label="Rows"></div>
                     <div class="${styles.selectBox}" data-select-box hidden></div>
                     <div class="${styles.gapLine}" data-gap-line hidden></div>
-                    <button type="button" class="${styles.gapBtn}" data-gap-btn hidden data-tip="Insert" data-tip-side="top" aria-label="Insert">${iconSvg("plus")}</button>
-                    <button type="button" class="${styles.edgePill} ${styles.edgeSouth}" data-append="row" data-tip="Add a row below" data-tip-side="top" aria-label="Add a row below">${iconSvg("plus")}</button>
-                    <button type="button" class="${styles.edgePill} ${styles.edgeEast}" data-append="col" data-tip="Add a column right" data-tip-side="left" aria-label="Add a column right">${iconSvg("plus")}</button>
-                    <button type="button" class="${styles.deleteBtn}" data-delete-line hidden data-tip="Delete" data-tip-side="top" aria-label="Delete">${iconSvg("minus")}</button>
+                    <button type="button" class="${styles.gapBtn}" data-gap-btn hidden data-tip="${tipAttr(EDITOR_TIPS.gapInsert)}" data-tip-side="top" aria-label="Insert">${iconSvg("plus")}</button>
+                    <button type="button" class="${styles.edgePill} ${styles.edgeSouth}" data-append="row" data-tip="${tipAttr(EDITOR_TIPS.edgeRow)}" data-tip-side="top" aria-label="Add a row below">${iconSvg("plus")}</button>
+                    <button type="button" class="${styles.edgePill} ${styles.edgeEast}" data-append="col" data-tip="${tipAttr(EDITOR_TIPS.edgeCol)}" data-tip-side="left" aria-label="Add a column right">${iconSvg("plus")}</button>
+                    <button type="button" class="${styles.deleteBtn}" data-delete-line hidden data-tip="${tipAttr(EDITOR_TIPS.deleteLine)}" data-tip-side="top" aria-label="Delete">${iconSvg("minus")}</button>
                   </div>
                 </div>
                 <div class="${styles.tileMenu}" data-tile-menu hidden role="menu" aria-label="Place tile"></div>
@@ -409,11 +415,27 @@ export class LevelEditor {
           <div class="${styles.draftsList}" data-drafts-list></div>
         </div>
       </div>
+      <div class="${styles.guide}" data-guide-panel hidden>
+        <div class="${styles.guideScrim}" data-guide-scrim></div>
+        <div class="${styles.guideCard}" role="dialog" aria-modal="true" aria-labelledby="editor-guide-title">
+          <header class="${styles.guideHead}">
+            <h2 class="${styles.guideTitle}" id="editor-guide-title" data-guide-title>Level editor</h2>
+            <button type="button" class="${buttonClassAttr("icon", "default", styles.close)}" data-guide-close aria-label="Close guide">${iconSvg("close")}</button>
+          </header>
+          <div class="${styles.guideBodySlot}" data-guide-body></div>
+          <div class="${styles.guideActions}">
+                <button type="button" class="${buttonClassAttr("pill", "default", styles.guideNavBtn)}" data-guide-back>Back</button>
+            <div class="${styles.guideDots}" data-guide-dots role="tablist" aria-label="Guide pages"></div>
+            <button type="button" class="${buttonClassAttr("pill", "default", styles.guideNavBtn)}" data-guide-next>Next</button>
+          </div>
+        </div>
+      </div>
     `;
 
     this.board = this.require("[data-board]");
     this.draftsRoot = this.require("[data-drafts-panel]");
     this.draftsList = this.require("[data-drafts-list]");
+    this.guideRoot = this.require("[data-guide-panel]");
     this.boardWrap = this.require("[data-board-wrap]");
     this.hint = this.require("[data-hint]");
     this.hintTitle = this.require("[data-hint-title]");
@@ -457,6 +479,15 @@ export class LevelEditor {
         onFlash: (message) => this.flash(message),
       },
     );
+    this.guidePanel = new EditorGuidePanel({
+      root: this.guideRoot,
+      title: this.require("[data-guide-title]"),
+      body: this.require("[data-guide-body]"),
+      back: this.require("[data-guide-back]"),
+      next: this.require("[data-guide-next]"),
+      dots: this.require("[data-guide-dots]"),
+    });
+    this.tips = installTooltips(this.root);
     this.mountPalette();
     this.mountTileMenu();
     this.mountThemes();
@@ -480,8 +511,14 @@ export class LevelEditor {
     this.require("[data-copy]").addEventListener("click", () => {
       void this.copyModel();
     });
-    this.require("[data-paste]").addEventListener("click", () => {
-      void this.pasteModel();
+    this.require("[data-guide]").addEventListener("click", () => {
+      this.showGuide();
+    });
+    this.require("[data-guide-close]").addEventListener("click", () => {
+      this.guidePanel.hide();
+    });
+    this.require("[data-guide-scrim]").addEventListener("click", () => {
+      this.guidePanel.hide();
     });
     this.require("[data-share]").addEventListener("click", () => {
       void this.share();
@@ -618,10 +655,10 @@ export class LevelEditor {
     this.root.dataset.mode = mode;
     this.draftId = null;
     this.draftsPanel.hide();
+    this.guidePanel.hide(false);
+    this.tips.hide();
     const saveBtn = this.require<HTMLButtonElement>("[data-save]");
-    saveBtn.title = mode === "campaign"
-      ? "Save tower draft to this device (separate from Saved levels)"
-      : "Save this level to this device";
+    setTip(saveBtn, mode === "campaign" ? EDITOR_TIPS.saveCampaign : EDITOR_TIPS.saveShare);
     this.tower = cloneTower(tower);
     if (mode === "share" && maxHeartsOf(this.tower) <= 0) {
       setMaxHearts(this.tower, DEFAULT_MAX_HEARTS);
@@ -653,6 +690,7 @@ export class LevelEditor {
     this.root.dataset.phase = "out";
     requestAnimationFrame(() => {
       this.root.dataset.phase = "in";
+      if (!hasSeenEditorGuide()) this.showGuide();
     });
   }
 
@@ -667,6 +705,8 @@ export class LevelEditor {
     this.hideTileMenu();
     this.hideSettingsPanel();
     this.draftsPanel.hide();
+    this.guidePanel.hide(false);
+    this.tips.hide();
     this.hideGap();
     this.hideToast();
     delete this.chrome.dataset.dragging;
@@ -798,7 +838,7 @@ export class LevelEditor {
         button.dataset.palette = tool.id;
         button.dataset.kind = tool.id;
         button.setAttribute("role", "radio");
-        button.title = tool.label;
+        setTip(button, toolTip(tool.id));
         const powerIcon = tool.icon;
         const glyph =
           powerIcon === "heart"
@@ -826,7 +866,7 @@ export class LevelEditor {
     clear.className = styles.tileMenuItem;
     clear.dataset.place = "clear";
     clear.setAttribute("role", "menuitem");
-    clear.title = "Clear";
+    setTip(clear, EDITOR_TIPS.menuClear);
     clear.innerHTML = `${iconSvg("floor")}<span>Clear</span>`;
     this.tileMenu.append(clear);
     for (const tile of PALETTE) {
@@ -835,7 +875,7 @@ export class LevelEditor {
       button.className = styles.tileMenuItem;
       button.dataset.place = tile.id;
       button.setAttribute("role", "menuitem");
-      button.title = tile.label;
+      setTip(button, toolTip(tile.id));
       const icon = tile.icon;
       const glyph =
         icon === "heart"
@@ -855,7 +895,7 @@ export class LevelEditor {
       button.dataset.dir = dir.id;
       button.hidden = true;
       button.setAttribute("role", "menuitemradio");
-      button.title = dir.label;
+      setTip(button, `${dir.label}\nPoint boosts this way.`);
       button.innerHTML = `${iconSvg(dir.icon)}<span>${dir.label}</span>`;
       this.tileMenu.append(button);
     }
@@ -1213,38 +1253,8 @@ export class LevelEditor {
     else this.flash("Couldn't copy. Try again or check clipboard permission.");
   }
 
-  private async pasteModel(): Promise<void> {
-    const text = await readText();
-    if (!this.isOpen()) return;
-    if (!text) {
-      this.flash("Clipboard is empty or blocked. Allow paste, then try again.");
-      return;
-    }
-    const tower = parseLevelInput(text);
-    if (!tower) {
-      this.flash("That clipboard text isn't a level model.");
-      return;
-    }
-    this.applyTower(tower);
-    this.flash("Model pasted.");
-  }
-
-  private applyTower(tower: Tower): void {
-    this.snapshot();
-    this.tower = cloneTower(tower);
-    this.floorIndex = 0;
-    this.stroke = null;
-    this.wallDrag = null;
-    this.clearTileDrag();
-    this.syncName();
-    this.syncSize();
-    this.syncFloors();
-    this.syncPalette();
-    this.syncThemes();
-    this.syncSky();
-    this.syncPhysics();
-    this.renderBoard();
-    this.refreshHint();
+  private showGuide(): void {
+    this.guidePanel.show();
   }
 
   private syncName(): void {
@@ -1590,8 +1600,11 @@ export class LevelEditor {
       this.deleteBtn.disabled = kind === "col" ? !canDeleteCol : !canDeleteRow;
       const deleteLabel = kind === "col" ? `Delete column ${index + 1}` : `Delete row ${index + 1}`;
       this.deleteBtn.setAttribute("aria-label", deleteLabel);
-      this.deleteBtn.dataset.tip = deleteLabel;
-      this.deleteBtn.dataset.tipSide = kind === "col" ? "top" : "left";
+      setTip(
+        this.deleteBtn,
+        `${deleteLabel}\nRemove this ${kind === "col" ? "column" : "row"} from the board.`,
+        kind === "col" ? "top" : "left",
+      );
       if (kind === "col") {
         this.deleteBtn.style.left = `calc((${index} + 0.5) / var(--cols) * 100%)`;
         this.deleteBtn.style.top = "0";
@@ -1644,8 +1657,11 @@ export class LevelEditor {
       }
       const rowLabel = at === 0 ? "Add a row above" : at >= this.draft.rows ? "Add a row below" : "Insert a row";
       this.gapBtn.setAttribute("aria-label", rowLabel);
-      this.gapBtn.dataset.tip = rowLabel;
-      this.gapBtn.dataset.tipSide = at <= 0 ? "bottom" : at >= this.draft.rows ? "top" : "right";
+      setTip(
+        this.gapBtn,
+        `${rowLabel}\nGrow the board here without clearing existing tiles.`,
+        at <= 0 ? "bottom" : at >= this.draft.rows ? "top" : "right",
+      );
     } else {
       const x = active.left - chrome.left + at * cellW;
       this.gapLine.style.left = `${x}px`;
@@ -1664,8 +1680,11 @@ export class LevelEditor {
       }
       const colLabel = at === 0 ? "Add a column left" : at >= this.draft.cols ? "Add a column right" : "Insert a column";
       this.gapBtn.setAttribute("aria-label", colLabel);
-      this.gapBtn.dataset.tip = colLabel;
-      this.gapBtn.dataset.tipSide = at <= 0 ? "right" : at >= this.draft.cols ? "left" : "bottom";
+      setTip(
+        this.gapBtn,
+        `${colLabel}\nGrow the board here without clearing existing tiles.`,
+        at <= 0 ? "right" : at >= this.draft.cols ? "left" : "bottom",
+      );
     }
   }
 
@@ -1774,6 +1793,7 @@ export class LevelEditor {
       button.textContent = floorName(index);
       button.disabled = busy;
       if (index === this.floorIndex) button.classList.add(styles.floorTabActive);
+      setTip(button, `${floorName(index)}\nEdit this floor of the tower.`);
 
       const remove = document.createElement("button");
       remove.type = "button";
@@ -1782,6 +1802,7 @@ export class LevelEditor {
       remove.dataset.index = String(index);
       remove.disabled = !canRemove;
       remove.setAttribute("aria-label", `Remove ${floorName(index)}`);
+      setTip(remove, `Remove ${floorName(index)}\nDelete this floor from the tower.`);
       remove.innerHTML = iconSvg("minus");
 
       row.append(button, remove);
@@ -1792,6 +1813,7 @@ export class LevelEditor {
     add.className = styles.floorAdd;
     add.dataset.floor = "add";
     add.disabled = count >= FLOOR_MAX || busy;
+    setTip(add, "Add floor\nStack another floor onto this tower.");
     add.innerHTML = `${iconSvg("plus")}Add floor`;
     host.append(add);
   }
@@ -2596,6 +2618,19 @@ export class LevelEditor {
       }
       return;
     }
+    if (this.guidePanel.isOpen()) {
+      if (this.guidePanel.handleKey(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.guidePanel.hide();
+        return;
+      }
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -2644,10 +2679,6 @@ export class LevelEditor {
       event.stopPropagation();
       if (this.mode === "campaign") void this.copyModel();
       else void this.share();
-    } else if (key === "v") {
-      event.preventDefault();
-      event.stopPropagation();
-      void this.pasteModel();
     }
   };
 

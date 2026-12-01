@@ -1,6 +1,7 @@
 import { AUTHORED_FLOORS } from "./authoredFloors.ts";
 import { decorateMaze } from "./decorate.ts";
 import {
+  MAZE_MAX,
   carveFloor,
   cloneMaze,
   ensureMaze,
@@ -18,7 +19,8 @@ export const CAMPAIGN_FLOOR_WINDOW = 5;
 export const CAMPAIGN_LIVES = 3;
 
 const SIZE_MIN = 5;
-const SIZE_SPAN = 11;
+/** Reach MAZE_MAX on the final campaign floors. */
+const SIZE_SPAN = MAZE_MAX - SIZE_MIN;
 
 export interface CampaignFloor {
   maze: Maze;
@@ -163,7 +165,7 @@ export function campaignThemes(campaign: Campaign): FloorThemeId[] {
 }
 
 function gridSize(t: number): number {
-  return SIZE_MIN + Math.round(t ** 1.15 * SIZE_SPAN);
+  return Math.min(MAZE_MAX, SIZE_MIN + Math.round(t ** 1.15 * SIZE_SPAN));
 }
 
 function holeCount(t: number, cols: number): number {

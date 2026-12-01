@@ -54,7 +54,7 @@ const PHYSICS_BITS: Record<PhysicsSettingKey, number> = {
 };
 const LEVEL_NAME_BITS = 6;
 const LEVEL_PREFIX = "#m.";
-/** Longest base64url payload we will put in a hash. A full 16×16 tower stays under this. */
+/** Longest base64url payload we will put in a hash. A full 20×20 tower stays under this. */
 const MAX_LEVEL_CODE = 12_000;
 const COORD_BITS = 5;
 const COUNT_BITS = 9;

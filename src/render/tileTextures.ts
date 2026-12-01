@@ -9,7 +9,7 @@ import {
   Texture,
   TextureLoader,
 } from "three";
-import { WARP_COLOR_COUNT } from "../core/maze.ts";
+import { SWITCH_COLOR_COUNT, WARP_COLOR_COUNT } from "../core/maze.ts";
 import {
   FLOOR_THEMES,
   type FloorThemeId,
@@ -22,6 +22,12 @@ import iceUrl from "../../texture-imports/tiles/ice.png";
 import pitUrl from "../../texture-imports/tiles/pit.png";
 import startUrl from "../../texture-imports/tiles/start.png";
 import switchUrl from "../../texture-imports/tiles/switch.png";
+import switch0Url from "../../texture-imports/tiles/switch-0.png";
+import switch1Url from "../../texture-imports/tiles/switch-1.png";
+import switch2Url from "../../texture-imports/tiles/switch-2.png";
+import switch3Url from "../../texture-imports/tiles/switch-3.png";
+import switch4Url from "../../texture-imports/tiles/switch-4.png";
+import switch5Url from "../../texture-imports/tiles/switch-5.png";
 import warpUrl from "../../texture-imports/tiles/warp.png";
 import warp0Url from "../../texture-imports/tiles/warp-0.png";
 import warp1Url from "../../texture-imports/tiles/warp-1.png";
@@ -61,8 +67,15 @@ export type PickupTileId = (typeof PICKUP_TILES)[number];
 export const WARP_COLOR_TILES = [0, 1, 2, 3, 4, 5] as const;
 export type WarpColorTileId = (typeof WARP_COLOR_TILES)[number];
 
+export const SWITCH_COLOR_TILES = [0, 1, 2, 3, 4, 5] as const;
+export type SwitchColorTileId = (typeof SWITCH_COLOR_TILES)[number];
+
 if (WARP_COLOR_TILES.length !== WARP_COLOR_COUNT) {
   throw new Error("WARP_COLOR_TILES must match WARP_COLOR_COUNT");
+}
+
+if (SWITCH_COLOR_TILES.length !== SWITCH_COLOR_COUNT) {
+  throw new Error("SWITCH_COLOR_TILES must match SWITCH_COLOR_COUNT");
 }
 
 const THEME_FLOOR_URL: Record<FloorThemeId, string> = {
@@ -114,10 +127,20 @@ const WARP_COLOR_URL: Record<WarpColorTileId, string> = {
   5: warp5Url,
 };
 
+const SWITCH_COLOR_URL: Record<SwitchColorTileId, string> = {
+  0: switch0Url,
+  1: switch1Url,
+  2: switch2Url,
+  3: switch3Url,
+  4: switch4Url,
+  5: switch5Url,
+};
+
 let crumble: Texture | null = null;
 const floors = new Map<FloorThemeId, Texture>();
 const walls = new Map<FloorThemeId, Texture>();
 const specials = new Map<SpecialTileId, Texture>();
+const switchColors = new Map<SwitchColorTileId, Texture>();
 let loaded = false;
 
 /** Vite URL for 2D editor / thumbnail CSS (`--maze-crumble-tex`). */
@@ -145,6 +168,11 @@ export function warpColorTextureUrl(id: WarpColorTileId): string {
   return WARP_COLOR_URL[id];
 }
 
+/** Vite URL for per-color switch tiles (`--maze-switch-N-tex`). */
+export function switchColorTextureUrl(id: SwitchColorTileId): string {
+  return SWITCH_COLOR_URL[id];
+}
+
 /** Vite URL for theme floor PNGs (`--theme-*-floor-tex`). */
 export function themeFloorTextureUrl(id: FloorThemeId): string {
   return THEME_FLOOR_URL[id];
@@ -160,6 +188,9 @@ export async function loadTileTextures(): Promise<void> {
   }
   for (const id of SPECIAL_TILES) {
     specials.set(id, configureSpecial(await loader.loadAsync(SPECIAL_URL[id])));
+  }
+  for (const id of SWITCH_COLOR_TILES) {
+    switchColors.set(id, configureSpecial(await loader.loadAsync(SWITCH_COLOR_URL[id])));
   }
   loaded = true;
 }
@@ -178,6 +209,10 @@ export function themeWallTexture(id: FloorThemeId): Texture {
 
 export function specialTileTexture(id: SpecialTileId): Texture {
   return requireLoaded(specials.get(id) ?? null, id);
+}
+
+export function switchColorTexture(id: SwitchColorTileId): Texture {
+  return requireLoaded(switchColors.get(id) ?? null, `switch-${id}`);
 }
 
 function requireLoaded(tex: Texture | null, label: string): Texture {

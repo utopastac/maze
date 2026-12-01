@@ -1,6 +1,15 @@
 import type { PlayHudHomeAction, PlayHudHomeMenuMode } from "../render/playHud.ts";
-import { iconSvg, type IconName } from "./icons.ts";
 import styles from "./home.module.css";
+
+import artBack from "./icons/home/back.png";
+import artCreate from "./icons/home/create.png";
+import artFreePlay from "./icons/home/free-play.png";
+import artPractice from "./icons/home/practice.png";
+import artSaved from "./icons/home/saved.png";
+import artSettings from "./icons/home/settings.png";
+import artTower from "./icons/home/tower.png";
+import artTowerLoad from "./icons/home/tower-load.png";
+import artTowerNew from "./icons/home/tower-new.png";
 
 export interface HomeCallbacks {
   onPick: (action: PlayHudHomeAction) => void;
@@ -10,22 +19,22 @@ type HomeItem = {
   action: PlayHudHomeAction;
   label: string;
   desc: string;
-  icon: IconName;
+  art: string;
 };
 
 const MAIN_ITEMS: HomeItem[] = [
-  { action: "tower", label: "Tower", desc: "Climb the campaign", icon: "campaign" },
-  { action: "play", label: "Free play", desc: "One random maze", icon: "new" },
-  { action: "create", label: "Create", desc: "Build & share", icon: "edit" },
-  { action: "saved", label: "Saved", desc: "Your level library", icon: "saved" },
-  { action: "settings", label: "Settings", desc: "Controls & look", icon: "settings" },
+  { action: "tower", label: "Tower", desc: "Climb the campaign", art: artTower },
+  { action: "play", label: "Free play", desc: "One random maze", art: artFreePlay },
+  { action: "create", label: "Create", desc: "Build & share", art: artCreate },
+  { action: "saved", label: "Saved", desc: "Your level library", art: artSaved },
+  { action: "settings", label: "Settings", desc: "Controls & look", art: artSettings },
 ];
 
 const TOWER_ITEMS: HomeItem[] = [
-  { action: "towerNew", label: "New", desc: "Fresh tower run", icon: "new" },
-  { action: "towerLoad", label: "Load", desc: "Continue a save", icon: "load" },
-  { action: "towerPractice", label: "Practice", desc: "Single floors", icon: "levels" },
-  { action: "towerBack", label: "Back", desc: "Main menu", icon: "home" },
+  { action: "towerNew", label: "New", desc: "Fresh tower run", art: artTowerNew },
+  { action: "towerLoad", label: "Load", desc: "Continue a save", art: artTowerLoad },
+  { action: "towerPractice", label: "Practice", desc: "Single floors", art: artPractice },
+  { action: "towerBack", label: "Back", desc: "Main menu", art: artBack },
 ];
 
 /** Right-docked home panel — square tiles with short descriptions. */
@@ -107,7 +116,14 @@ export class Home {
       const glyph = document.createElement("span");
       glyph.className = styles.glyph;
       glyph.setAttribute("aria-hidden", "true");
-      glyph.innerHTML = iconSvg(item.icon, 28);
+      const img = document.createElement("img");
+      img.className = styles.art;
+      img.src = item.art;
+      img.alt = "";
+      img.width = 64;
+      img.height = 64;
+      img.draggable = false;
+      glyph.append(img);
 
       const copy = document.createElement("span");
       copy.className = styles.copy;

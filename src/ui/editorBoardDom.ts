@@ -55,7 +55,9 @@ function createRailHandle(kind: "col" | "row", index: number): HTMLButtonElement
   button.dataset.index = String(index);
   button.style.setProperty("--i", String(index));
   button.setAttribute("aria-label", `Select ${kind === "col" ? "column" : "row"} ${index + 1}`);
-  button.dataset.tip = "Drag to move";
+  button.dataset.tip = kind === "col"
+    ? "Column handle\nClick to select. Drag to reorder columns."
+    : "Row handle\nClick to select. Drag to reorder rows.";
   button.dataset.tipSide = kind === "col" ? "top" : "left";
   button.innerHTML = `<span class="${styles.handleBars}" aria-hidden="true"></span>`;
   return button;

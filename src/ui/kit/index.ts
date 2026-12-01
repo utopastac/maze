@@ -51,3 +51,12 @@ export {
   type ToggleController,
   type ToggleOptions,
 } from "./toggle.ts";
+export {
+  installTooltips,
+  resolveTipPlacement,
+  setTip,
+  type TipPlacement,
+  type TipSide,
+  type TooltipController,
+  type TooltipOptions,
+} from "./tooltip.ts";

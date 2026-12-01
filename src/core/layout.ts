@@ -23,8 +23,14 @@ export const WALL = 0.17;
 export const WALL_H = 0.68;
 export const FRAME_H = 0.92;
 /**
- * Half-extent of a floor/roof slab. Slightly past the cell midline so neighbours
- * overlap — closes sub-pixel cracks that otherwise show the sky at low pixel scale.
+ * Half-extent of a walkable floor / roof mesh. Exact cell so neighbour tops abut
+ * without overlapping — coplanar overlap shimmers when the camera pans or tilts.
+ * Sky cracks are sealed by recessed grout + the under-floor bed instead.
+ */
+export const CELL_FLOOR_MESH_HALF = CELL / 2;
+/**
+ * Physics / bed half-extent. Slightly past the midline so colliders and the
+ * under-bed seal never open a gap under the ball.
  */
 export const CELL_FLOOR_HALF = CELL / 2 + 0.014;
 /** Extra collider height above the rim. Stays clear of the floor above (story gap is 1.85). */
@@ -364,11 +370,12 @@ export function layoutMaze(
         x: at.x,
         y: -FLOOR_T / 2,
         z: at.z,
-        hx: CELL_FLOOR_HALF,
+        hx: CELL_FLOOR_MESH_HALF,
         hy: FLOOR_T / 2,
-        hz: CELL_FLOOR_HALF,
+        hz: CELL_FLOOR_MESH_HALF,
         dir: tile?.kind === "boost" ? tile.dir : undefined,
         cell: tile?.kind === "crumble" ? `${c},${r}` : undefined,
+        tone: tile?.kind === "switch" ? tile.tone : undefined,
       });
       if (tile?.kind === "boost") boosts.push({ c, r, x: at.x, z: at.z, dir: tile.dir });
       else if (tile?.kind === "warp") {
@@ -389,7 +396,7 @@ export function layoutMaze(
   }
 
   addGrout(pieces, maze, originX, originZ, holes, showGoal);
-  addFloorBed(pieces, maze, originX, originZ);
+  addFloorBed(pieces, maze, originX, originZ, holes, showGoal);
   if (capped) addRoof(pieces, maze, originX, originZ);
 
   for (const heart of maze.hearts) {
@@ -485,7 +492,7 @@ function post(x: number, z: number, frame: boolean, wall?: string): Piece {
 /** Solid cube that fills a cell's open floor area at wall height. */
 function blockCube(x: number, z: number): Piece {
   const { y, hy } = extents(false);
-  return { kind: "block", x, y, z, hx: CELL_FLOOR_HALF, hy, hz: CELL_FLOOR_HALF };
+  return { kind: "block", x, y, z, hx: CELL_FLOOR_MESH_HALF, hy, hz: CELL_FLOOR_MESH_HALF };
 }
 
 function segment(
@@ -561,21 +568,36 @@ function grout(x: number, z: number, hx: number, hz: number): Piece {
   return { kind: "grout", x, y: (top + bottom) / 2, z, hx, hy, hz };
 }
 
-/** Continuous bed under the maze so seam cracks never punch through to the sky. */
-function addFloorBed(pieces: Piece[], maze: Maze, originX: number, originZ: number): void {
-  const pad = 0.08;
-  const hx = (maze.cols * CELL) / 2 + pad;
-  const hz = (maze.rows * CELL) / 2 + pad;
+/**
+ * Bed under floor cells so seam cracks never punch through to the sky.
+ * Skips pits / hatch / finale exit so the void starfield stays visible looking down.
+ */
+function addFloorBed(
+  pieces: Piece[],
+  maze: Maze,
+  originX: number,
+  originZ: number,
+  holes: Set<string>,
+  finale: boolean,
+): void {
   const hy = 0.03;
-  pieces.push({
-    kind: "grout",
-    x: originX + maze.cols * CELL * 0.5,
-    y: -FLOOR_T - hy,
-    z: originZ + maze.rows * CELL * 0.5,
-    hx,
-    hy,
-    hz,
-  });
+  // Overlap neighbors like floor slabs so beds seal under grout joints.
+  const half = CELL_FLOOR_HALF + 0.02;
+  for (let r = 0; r < maze.rows; r += 1) {
+    for (let c = 0; c < maze.cols; c += 1) {
+      if (!hasFloor(maze, holes, c, r, finale)) continue;
+      const at = center(originX, originZ, { c, r });
+      pieces.push({
+        kind: "grout",
+        x: at.x,
+        y: -FLOOR_T - hy,
+        z: at.z,
+        hx: half,
+        hy,
+        hz: half,
+      });
+    }
+  }
 }
 
 /** Ceiling slab over a lower stack floor, open above the landing/start cell. */
@@ -586,7 +608,7 @@ function addRoof(pieces: Piece[], maze: Maze, originX: number, originZ: number):
     for (let c = 0; c < maze.cols; c += 1) {
       if (c === maze.start.c && r === maze.start.r) continue;
       const at = center(originX, originZ, { c, r });
-      pieces.push({ kind: "roof", x: at.x, y, z: at.z, hx: CELL_FLOOR_HALF, hy, hz: CELL_FLOOR_HALF });
+      pieces.push({ kind: "roof", x: at.x, y, z: at.z, hx: CELL_FLOOR_MESH_HALF, hy, hz: CELL_FLOOR_MESH_HALF });
     }
   }
   const landing = center(originX, originZ, maze.start);

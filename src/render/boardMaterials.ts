@@ -32,7 +32,9 @@ import {
 import {
   crumbleTexture,
   specialTileTexture,
+  switchColorTexture,
   type SpecialTileId,
+  type SwitchColorTileId,
 } from "./tileTextures.ts";
 
 export function starGeometry(): BufferGeometry {
@@ -216,6 +218,20 @@ export function makeSpecialTileMat(
     color: "#ffffff",
     map: specialTileTexture(id),
     emissive: token(emissiveToken),
+    emissiveIntensity,
+    gradientMap: ramp,
+  });
+}
+
+/** Per-tone switch floor mats matching `--maze-switch-N` cubes. */
+export function makeSwitchTileMat(
+  tone: SwitchColorTileId,
+  emissiveIntensity = 0.12,
+): MeshToonMaterial {
+  return new MeshToonMaterial({
+    color: "#ffffff",
+    map: switchColorTexture(tone),
+    emissive: token(`--maze-switch-${tone}`),
     emissiveIntensity,
     gradientMap: ramp,
   });
