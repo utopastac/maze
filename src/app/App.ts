@@ -109,6 +109,7 @@ export class App {
   private pauseNote = "";
   private pauseNoteTimer = 0;
   private tower: Tower | null = null;
+  private runTower: Tower | null = null;
   private authored: Tower | null = null;
   private mode: Mode = "free";
   private readonly session = new CampaignSession();
@@ -215,6 +216,7 @@ export class App {
       onHome: () => this.goHome(),
       onSettings: () => this.toggleSettings(),
       onEdit: () => {
+        if (this.runTower) this.authored = cloneTower(this.runTower);
         if (this.authored) this.setRoute({ kind: "create" });
       },
       onAuthor: () => this.openEditor("campaign"),
@@ -497,6 +499,7 @@ export class App {
     this.runToken += 1;
     this.lastHudTenth = -1;
     this.tower = null;
+    this.runTower = null;
     this.phase = "play";
     this.worldDirty = true;
     this.canvas.style.cursor = "";
@@ -540,10 +543,10 @@ export class App {
     const view = this.view;
     if (!view) return;
     this.tower = tower;
-    this.authored = cloneTower(tower);
+    this.runTower = cloneTower(tower);
     this.beginRun(layoutTower(tower), 1, tower.floors.length);
     if (shared) {
-      if (!this.authored || !rememberLevel(this.authored)) {
+      if (!this.runTower || !rememberLevel(this.runTower)) {
         forgetLevel();
         this.hud.setNote("Too big to share");
       }
@@ -555,7 +558,7 @@ export class App {
     const view = this.view;
     if (!campaign || !view) return;
     this.mode = "campaign";
-    this.authored = null;
+    this.runTower = null;
     const start = Math.min(campaign.floors.length - 1, Math.max(0, fromFloor - 1));
     const count = Math.min(CAMPAIGN_FLOOR_WINDOW, campaign.floors.length - start);
     const plans = campaign.floors.slice(start, start + count).map((floor, index) => ({
@@ -822,7 +825,7 @@ export class App {
     this.session.reset();
     this.hud.setCampaign(false);
     this.tower = { floors: [maze] };
-    this.authored = cloneTower(this.tower);
+    this.runTower = cloneTower(this.tower);
     this.beginRun(layoutPlans([{ maze, goal: true }]), 1, 1);
     this.floorCaption = `FLOOR ${index + 1}`;
     this.hud.setFloorName(`Floor ${index + 1}`);
@@ -891,8 +894,8 @@ export class App {
       this.goHome();
       return;
     }
-    if (this.authored) {
-      this.mountTower(cloneTower(this.authored), hasLevelHash(location.hash));
+    if (this.runTower) {
+      this.mountTower(cloneTower(this.runTower), hasLevelHash(location.hash));
       this.resize();
       return;
     }
@@ -1203,7 +1206,7 @@ export class App {
   private setTitleCaption(): void {
     this.titleCaption = this.mode === "campaign"
       ? "Campaign"
-      : levelNameOf(this.authored ?? this.tower ?? { floors: [] });
+      : levelNameOf(this.runTower ?? this.tower ?? { floors: [] });
     this.hud.setTitle(this.titleCaption);
   }
 
@@ -1394,14 +1397,15 @@ export class App {
   }
 
   private remixFromPause(): void {
-    if (this.mode !== "free" || !this.authored) return;
+    if (this.mode !== "free" || !this.runTower) return;
+    this.authored = cloneTower(this.runTower);
     this.closePause();
     this.setRoute({ kind: "create" });
   }
 
   private saveLevelFromPause(): void {
-    if (this.mode !== "free" || !this.authored) return;
-    const saved = saveLevel(this.authored);
+    if (this.mode !== "free" || !this.runTower) return;
+    const saved = saveLevel(this.runTower);
     if (!saved) {
       this.toast.show("Couldn’t save");
       return;
@@ -1500,8 +1504,8 @@ export class App {
       this.resize();
       return;
     }
-    if (this.authored) {
-      this.mountTower(cloneTower(this.authored), hasLevelHash(location.hash));
+    if (this.runTower) {
+      this.mountTower(cloneTower(this.runTower), hasLevelHash(location.hash));
       this.resize();
       return;
     }

@@ -20,9 +20,6 @@ import {
   Vector3,
 } from "three";
 import {
-  mergeGeometries,
-} from "three/addons/utils/BufferGeometryUtils.js";
-import {
   CELL,
   PIT_WELL,
   type Piece,
@@ -120,18 +117,6 @@ export function ghostGeometry(): BufferGeometry {
   geo.translate(0, 0, -0.05);
   geo.center();
   return geo;
-}
-
-export function arrowGeometry(): BufferGeometry {
-  const shaft = new BoxGeometry(0.08, 0.028, 0.14);
-  shaft.translate(0, 0, 0.02);
-  const head = new BoxGeometry(0.18, 0.028, 0.08);
-  head.translate(0, 0, -0.09);
-  const merged = mergeGeometries([shaft, head]);
-  shaft.dispose();
-  head.dispose();
-  if (!merged) throw new Error("Arrow geometry failed");
-  return merged;
 }
 
 const RAMP_WIDTH = 32;
@@ -476,7 +461,7 @@ export function makeGateTopTexture(dir: NonNullable<Piece["oneWay"]>): CanvasTex
   const ok = token("--maze-gate-ok");
   const no = token("--maze-gate-no");
   const mid = size / 2;
-  // Box +y UVs: u west→east; with flipY, image top maps to +z (south).
+  // Box +y UVs: u west→east; with flipY (default), image top maps to v=1 (-z, north).
   if (dir === "e") {
     ctx.fillStyle = ok;
     ctx.fillRect(0, 0, mid, size);
@@ -488,14 +473,14 @@ export function makeGateTopTexture(dir: NonNullable<Piece["oneWay"]>): CanvasTex
     ctx.fillStyle = ok;
     ctx.fillRect(mid, 0, mid, size);
   } else if (dir === "s") {
-    ctx.fillStyle = no;
-    ctx.fillRect(0, 0, size, mid);
     ctx.fillStyle = ok;
+    ctx.fillRect(0, 0, size, mid);
+    ctx.fillStyle = no;
     ctx.fillRect(0, mid, size, mid);
   } else {
-    ctx.fillStyle = ok;
-    ctx.fillRect(0, 0, size, mid);
     ctx.fillStyle = no;
+    ctx.fillRect(0, 0, size, mid);
+    ctx.fillStyle = ok;
     ctx.fillRect(0, mid, size, mid);
   }
   const tex = new CanvasTexture(canvas);

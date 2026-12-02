@@ -25,9 +25,9 @@ type ThemePalette = {
 
 const THEME_FALLBACKS: Record<FloorThemeId, { floor: string; wall: string }> = {
   futuristic: { floor: "#2a3340", wall: "#6e7f92" },
-  desert: { floor: "#d2b48a", wall: "#c4a574" },
+  desert: { floor: "#d2b48a", wall: "#743c1e" },
   castle: { floor: "#6d6a63", wall: "#8b5a2b" },
-  tomb: { floor: "#8b7355", wall: "#9a8060" },
+  tomb: { floor: "#8b7355", wall: "#c6dbb2" },
   office: { floor: "#5a6570", wall: "#c8ced4" },
   suburbia: { floor: "#5a8f4d", wall: "#e8d9a8" },
 };

@@ -79,7 +79,6 @@ import {
 import { MEADOW_SPAN_MULT } from "./mazeWorldTypes.ts";
 import { VoidSky } from "./voidSky.ts";
 import {
-  arrowGeometry,
   ramp,
   paintedSteps,
   paintedNormal,
@@ -149,7 +148,6 @@ export class MazeWorld {
   private ghostWallsLit = false;
   private readonly crumbleMeshes: Mesh[] = [];
   private readonly switchSpins: Mesh[] = [];
-  private readonly arrowGeometry: BufferGeometry;
   private readonly switchCubeGeometry: BufferGeometry;
   private readonly warpGateGeometry: BufferGeometry;
   private readonly exitGateGeometry: BufferGeometry;
@@ -223,7 +221,6 @@ export class MazeWorld {
     this.voidStarMat = makeVoidStarMat(this.voidResolution, this.voidCamDir);
 
     this.mats = createWorldMaterials();
-    this.arrowGeometry = arrowGeometry();
     this.switchCubeGeometry = facet(new BoxGeometry(SWITCH_CUBE, SWITCH_CUBE, SWITCH_CUBE));
     this.warpGateGeometry = facet(new CylinderGeometry(WARP_GATE_R, WARP_GATE_R, WARP_GATE_H, 8, 1, true));
     this.exitGateGeometry = facet(
@@ -714,6 +711,9 @@ export class MazeWorld {
     this.enterCtl.positionRevealCamera();
     const themeId = this.playSkyThemeId();
     this.voidSky.configure(this.settings?.values.skyPixels ?? 4, this.settings?.values.skyShade ?? 6, themeId);
+    // Curtains hide this cut: drop the free-enter tropical blend now so release() has nothing to pop.
+    this.voidSky.setTropicalMood(0);
+    this.home.setOceanMood(0);
     this.voidSky.setZoom(ENTER_PLAY_SKY_ZOOM_DOOR);
     this.voidSky.paint(this.lastTime, true);
     this.scene.background = this.voidSky.texture;
@@ -1716,7 +1716,7 @@ export class MazeWorld {
     return toon(color, color, 0.45);
   }
 
-  /** Green tick on entry, red bang on blocked, arrow on top pointing travel. */
+  /** Green tick on entry, red bang on blocked. */
   private addGateSigns(mesh: Mesh, piece: Piece): void {
     if (!piece.oneWay) return;
     const allow = new Mesh(this.gateSignGeometry, this.mats.gateAllowMat);
@@ -1749,13 +1749,7 @@ export class MazeWorld {
       deny.rotation.y = Math.PI;
     }
 
-    const dir = DIRECTION_VECTOR[piece.oneWay];
-    const arrow = new Mesh(this.arrowGeometry, this.mats.gateMarkMat);
-    arrow.position.set(0, piece.hy + 0.02, 0);
-    arrow.rotation.y = Math.atan2(-dir.x, -dir.z);
-    arrow.scale.set(0.8, 1, 0.9);
-    arrow.renderOrder = 2;
-    mesh.add(allow, deny, arrow);
+    mesh.add(allow, deny);
   }
 
   /** Interior walls go soft and pulse while the ghost power-up is active. */
@@ -1962,8 +1956,7 @@ export class MazeWorld {
     if (!(child instanceof Mesh)) return;
     if (this.fx.ownsMesh(child)) return;
     const shared =
-      child.geometry === this.arrowGeometry
-      || child.geometry === this.gateSignGeometry
+      child.geometry === this.gateSignGeometry
       || this.pickups.ownsGeometry(child.geometry)
       || this.fx.ownsGeometry(child.geometry)
       || child.geometry === this.switchCubeGeometry
@@ -1975,7 +1968,6 @@ export class MazeWorld {
     if (
       child.material === this.mats.gateAllowMat
       || child.material === this.mats.gateDenyMat
-      || child.material === this.mats.gateMarkMat
     ) {
       return;
     }

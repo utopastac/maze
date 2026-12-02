@@ -64,7 +64,6 @@ export interface WorldMaterials {
   exitGateMat: MeshToonMaterial;
   switchCubeMats: MeshToonMaterial[];
   switchFloorMats: MeshToonMaterial[];
-  gateMarkMat: MeshToonMaterial;
   gateAllowMat: MeshBasicMaterial;
   gateDenyMat: MeshBasicMaterial;
   gateOkWallMat: MeshToonMaterial;
@@ -297,8 +296,6 @@ export function createWorldMaterials(): WorldMaterials {
   const switchFloorMats = Array.from({ length: SWITCH_COLOR_COUNT }, (_, index) =>
     makeSwitchTileMat(index as 0 | 1 | 2 | 3 | 4 | 5),
   );
-  const gateMarkMat = glow(token("--maze-gate"));
-  gateMarkMat.emissiveIntensity = 0.7;
   const gateAllowMat = gateSignMaterial(token("--maze-gate-ok"), "ok");
   const gateDenyMat = gateSignMaterial(token("--maze-gate-no"), "no");
   const gateOkWallMat = toon(token("--maze-gate-ok"), token("--maze-gate-ok"), 0.35);
@@ -347,7 +344,6 @@ export function createWorldMaterials(): WorldMaterials {
     exitGateMat,
     switchCubeMats,
     switchFloorMats,
-    gateMarkMat,
     gateAllowMat,
     gateDenyMat,
     gateOkWallMat,

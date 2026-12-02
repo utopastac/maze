@@ -1930,32 +1930,6 @@ button.deleteBtn {
     );
   }
 
-  &[data-one-way]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    --gate-arrow-size: calc(var(--cell) * 0.2);
-    --gate-arrow: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%23e8b84a' d='M2 3.2 14 8 2 12.8Z'/></svg>");
-    background-repeat: no-repeat;
-    background-size: var(--gate-arrow-size) var(--gate-arrow-size);
-    background-position: 50% 50%;
-    background-image: var(--gate-arrow);
-  }
-
-  /* Arrow centered on the gate pointing travel. */
-  &[data-one-way="w"]::after {
-    --gate-arrow: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%23e8b84a' d='M14 3.2 2 8 14 12.8Z'/></svg>");
-  }
-
-  &[data-one-way="s"]::after {
-    --gate-arrow: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%23e8b84a' d='M3.2 2 8 14 12.8 2Z'/></svg>");
-  }
-
-  &[data-one-way="n"]::after {
-    --gate-arrow: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%23e8b84a' d='M3.2 14 8 2 12.8 14Z'/></svg>");
-  }
-
   &[data-pair="0"]::before { background: var(--maze-switch-0); opacity: 1; }
   &[data-pair="1"]::before { background: var(--maze-switch-1); opacity: 1; }
   &[data-pair="2"]::before { background: var(--maze-switch-2); opacity: 1; }

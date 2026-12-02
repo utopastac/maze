@@ -37,8 +37,11 @@ export const ENTER_PLAY_FAR = 2.85;
 export const ENTER_PLAY_CURTAIN = 0.28;
 /** Sky gradient zoom at the door (subtle push-in). */
 export const ENTER_PLAY_SKY_ZOOM_DOOR = 1.08;
-/** Sky gradient zoom as we settle on the board (parallax vs the dolly). */
-export const ENTER_PLAY_SKY_ZOOM_PLAY = 1.2;
+/**
+ * Sky gradient zoom as we settle on the board. Must be 1 (the resting play sky)
+ * so releasing the transition does not pop the backdrop.
+ */
+export const ENTER_PLAY_SKY_ZOOM_PLAY = 1;
 export const ENTER_CURTAIN_W = 2.6;
 export const ENTER_CURTAIN_H = 2.6;
 export const ENTER_CURTAIN_Z = -0.32;

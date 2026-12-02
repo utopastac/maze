@@ -37,12 +37,29 @@ test("settings screen opens from home", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("create screen lazy-loads editor from home", async ({ page }) => {
+test("create screen opens an empty 1-floor 7x7 maze even after free play", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
   await page.goto("/#home");
+
+  await clickHomeAction(page, "Free play");
+  await expect.poll(() => page.evaluate(() => location.hash), { timeout: 15_000 }).toBe("#play");
+  await expect(page.locator("#chrome [data-pause]")).toBeVisible({ timeout: 15_000 });
+
+  await page.evaluate(() => {
+    location.hash = "#home";
+  });
   await clickHomeAction(page, "Create");
   await expect.poll(() => page.evaluate(() => location.hash), { timeout: 15_000 }).toBe("#create");
   await expect(page.locator("#editor [data-cell]").first()).toBeVisible({ timeout: 15_000 });
+
+  await expect(page.locator("#editor [data-floors] [role='tab']")).toHaveCount(1);
+  await expect(page.locator("#editor [data-cols]")).toHaveText("7");
+  await expect(page.locator("#editor [data-rows]")).toHaveText("7");
+  await expect(page.locator("#editor [data-cell]")).toHaveCount(49);
+  await expect(page.locator("#editor [data-cell][data-kind='start']")).toHaveCount(1);
+  await expect(page.locator("#editor [data-cell][data-kind='goal']")).toHaveCount(1);
+  await expect(page.locator("#editor [data-cell][data-kind='floor']")).toHaveCount(47);
+  await expect(page.locator("#editor [data-wall][data-open='false']")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -88,7 +88,7 @@ export const EDITOR_GUIDE_PAGES: readonly GuidePage[] = [
     hero: artCreate,
     body: [
       "Move is your default — click a cell for start, goal, hatch, or tile options. Drag tiles to relocate them, or drag the row and column handles to reorder the grid.",
-      "Erase clears paint and walls. Wall and Gate tools draw on edges: click or drag along a seam. Gates are one-way; click again to flip the arrow, or erase to remove them.",
+      "Erase clears paint and walls. Wall and Gate tools draw on edges: click or drag along a seam. Gates are one-way; click again to flip the direction, or erase to remove them.",
       "Cols / Rows steppers grow or shrink the board. The + pills on the south and east edges append a row or column.",
     ],
     chips: [
