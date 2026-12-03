@@ -66,6 +66,7 @@ import type { ThemeSurfaces } from "./themeMaterials.ts";
 import {
   MEADOW_CAM_SECS,
   PlayCameraGlance,
+  activeFloorSize,
   clampPlayFollowFocus,
   computePlayOrbitCamera,
   defaultMeadowY,
@@ -178,6 +179,8 @@ export class MazeWorld {
   private focusX = 0;
   private focusY = 0;
   private focusZ = 0;
+  private camWidth = 0;
+  private camDepth = 0;
   /** Snap follow focus on the next aim tick (level load / enter play). */
   private followSnap = true;
   private readonly aimLocal = new Vector3();
@@ -366,6 +369,9 @@ export class MazeWorld {
     this.focusX = 0;
     this.focusY = 0;
     this.focusZ = 0;
+    const active = activeFloorSize(layout, 0);
+    this.camWidth = active.width;
+    this.camDepth = active.depth;
     this.followSnap = true;
     this.board.position.set(0, 0, 0);
     layout.floors.forEach((floor, index) => {
@@ -507,6 +513,8 @@ export class MazeWorld {
     this.focusX = 0;
     this.focusY = 0;
     this.focusZ = 0;
+    this.camWidth = 0;
+    this.camDepth = 0;
     this.followSnap = true;
     this.escaped = true;
     this.failed = false;
@@ -564,6 +572,8 @@ export class MazeWorld {
     this.floorGroups.length = 0;
     this.frames.length = 0;
     this.tower = null;
+    this.camWidth = 0;
+    this.camDepth = 0;
     this.board.position.set(0, 0, 0);
     this.ball.visible = false;
     this.scene.background = this.voidSky.texture;
@@ -1440,6 +1450,9 @@ export class MazeWorld {
   private computePlayCamera(outEye: Vector3, outLook: Vector3): void {
     computePlayOrbitCamera(outEye, outLook, {
       tower: this.tower,
+      floorIndex: this.currentFloor(),
+      floorWidth: this.camWidth > 0 ? this.camWidth : undefined,
+      floorDepth: this.camDepth > 0 ? this.camDepth : undefined,
       focusX: this.focusX,
       focusY: this.focusY,
       focusZ: this.focusZ,
@@ -2076,22 +2089,25 @@ export class MazeWorld {
       : Math.min(rest, Math.max(localY, floor));
 
     const tower = this.tower;
-    const boardSpan = tower ? Math.max(tower.width, tower.depth) : 0;
+    const active = activeFloorSize(tower, this.currentFloor());
+    const boardSpan = Math.max(active.width, active.depth);
     const viewSpan = playViewSpan(boardSpan);
     const follow = tower
       ? clampPlayFollowFocus(
         this.aimLocal.x,
         this.aimLocal.z,
-        tower.width,
-        tower.depth,
+        active.width,
+        active.depth,
         viewSpan,
       )
       : { x: 0, z: 0 };
 
-    if (this.followSnap || this.reduceMotion) {
+    if (this.followSnap || this.reduceMotion || this.camWidth <= 0 || this.camDepth <= 0) {
       this.focusX = follow.x;
       this.focusY = targetY;
       this.focusZ = follow.z;
+      this.camWidth = active.width;
+      this.camDepth = active.depth;
       this.followSnap = false;
       return;
     }
@@ -2099,6 +2115,8 @@ export class MazeWorld {
     this.focusX += (follow.x - this.focusX) * blend;
     this.focusY += (targetY - this.focusY) * blend;
     this.focusZ += (follow.z - this.focusZ) * blend;
+    this.camWidth += (active.width - this.camWidth) * blend;
+    this.camDepth += (active.depth - this.camDepth) * blend;
   }
 
   private lowest(): number {

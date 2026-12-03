@@ -179,6 +179,17 @@ export function setHatch(tower: Tower, floorIndex: number, cell: GridPoint): voi
   floor.holes = floor.holes.filter((hole) => !same(hole, cell));
   floor.tiles = floor.tiles.filter((tile) => !same(tile, cell));
   filterCollectibles(floor, (point) => !same(point, cell));
+  const below = tower.floors[floorIndex + 1];
+  if (below) {
+    const landing = cellUnder(floor, cell, below);
+    const belowExit = below.hatch ?? below.goal;
+    if (!same(landing, belowExit)) {
+      below.start = landing;
+      below.holes = below.holes.filter((hole) => !same(hole, landing));
+      below.tiles = below.tiles.filter((tile) => !same(tile, landing));
+      filterCollectibles(below, (point) => !same(point, landing));
+    }
+  }
   repairTower(tower);
 }
 
@@ -188,9 +199,13 @@ export function repairTower(tower: Tower): void {
     const floor = tower.floors[i];
     if (!floor) continue;
     ensureMaze(floor);
-    if (i > 0) {
-      const above = tower.floors[i - 1];
-      if (above?.hatch) floor.start = cellUnder(above, above.hatch, floor);
+    if (!floor.start || !inside(floor, floor.start)) {
+      if (i > 0) {
+        const above = tower.floors[i - 1];
+        floor.start = above?.hatch ? cellUnder(above, above.hatch, floor) : { c: 0, r: 0 };
+      } else {
+        floor.start = { c: 0, r: 0 };
+      }
     }
     if (i === last) floor.hatch = null;
     else if (!floor.hatch || !inside(floor, floor.hatch) || same(floor.hatch, floor.start)) {

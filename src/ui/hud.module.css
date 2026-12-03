@@ -261,6 +261,7 @@
   pointer-events: none;
 }
 
+.shareBtn,
 .pauseBtn {
   pointer-events: auto;
 }

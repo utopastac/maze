@@ -1,17 +1,19 @@
 import {
   WARP_COLOR_COUNT,
   hasCoin,
+  hasCollectible,
   hasGhost,
   hasHeart,
   hasStar,
   hasWings,
+  isCollectibleKind,
   tileAt,
   type Direction,
   type LiftedTile,
   type Maze,
   type WallAxis,
 } from "../core/maze.ts";
-import { DIR_WORD } from "./editorTools.ts";
+import { DIR_WORD, type EditorTool } from "./editorTools.ts";
 
 export type CellKind = "start" | "goal" | "pit" | "floor" | "boost" | "warp" | "ice" | "crumble" | "block" | "switch" | "hatch" | "heart" | "coin" | "star" | "wings" | "ghost";
 export const PICKUP_KINDS: readonly CellKind[] = ["heart", "coin", "star", "wings", "ghost"];
@@ -128,6 +130,13 @@ export function switchTone(maze: Maze, axis: WallAxis, c: number, r: number): nu
 
 export function samePoint(a: { c: number; r: number }, b: { c: number; r: number }): boolean {
   return a.c === b.c && a.r === b.r;
+}
+
+export function cellMatchesBrush(maze: Maze, c: number, r: number, brush: EditorTool): boolean {
+  if (brush === "move" || brush === "erase" || brush === "wall" || brush === "gate") return false;
+  if (isCollectibleKind(brush)) return hasCollectible(maze, brush, { c, r });
+  if (brush === "pit") return maze.holes.some((hole) => hole.c === c && hole.r === r);
+  return tileAt(maze, c, r)?.kind === brush;
 }
 
 export function elementAt(x: number, y: number, attr: "data-wall" | "data-cell"): HTMLElement | null {

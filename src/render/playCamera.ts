@@ -44,6 +44,9 @@ export function shownPlayOrbit(settings: PlaySettings | null, glanceDOrbit: numb
 
 export interface PlayOrbitCameraInput {
   tower: TowerLayout | null;
+  floorIndex?: number;
+  floorWidth?: number;
+  floorDepth?: number;
   /** Board-local look focus (ball follow on large mazes; Y tracks floor/ball). */
   focusX: number;
   focusY: number;
@@ -57,6 +60,17 @@ export interface PlayOrbitCameraInput {
   orbitDeg: number;
   fovDeg: number;
   fallbackEye: Vector3;
+}
+
+/** Active floor footprint in world units (falls back to tower bounds when empty). */
+export function activeFloorSize(
+  tower: TowerLayout | null,
+  floorIndex?: number,
+): { width: number; depth: number } {
+  if (!tower) return { width: 0, depth: 0 };
+  const floor = floorIndex !== undefined && floorIndex >= 0 ? tower.floors[floorIndex] : tower.floors[0];
+  if (floor) return { width: floor.width, depth: floor.depth };
+  return { width: tower.width, depth: tower.depth };
 }
 
 /** World span used to fit the play orbit — capped so tiles stay readable. */
@@ -97,7 +111,10 @@ export function computePlayOrbitCamera(
     return;
   }
   const low = input.escaped ? 0 : input.lowest;
-  const boardSpan = Math.max(tower.width, tower.depth);
+  const floorSize = activeFloorSize(tower, input.floorIndex);
+  const width = input.floorWidth ?? floorSize.width;
+  const depth = input.floorDepth ?? floorSize.depth;
+  const boardSpan = Math.max(width, depth);
   const viewSpan = playViewSpan(boardSpan);
   const cropped = boardSpan > PLAY_FOLLOW_SPAN + 1e-6;
   // Multi-floor stack: lighter zoom-out when following, since focusY tracks the ball.

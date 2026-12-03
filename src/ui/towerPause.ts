@@ -25,6 +25,7 @@ export interface TowerPauseStats {
   showGoal: boolean;
   landing: boolean;
   hasSave: boolean;
+  canShare?: boolean;
   note?: string;
 }
 
@@ -37,6 +38,7 @@ export interface TowerPauseCallbacks {
   onNewRun: () => void;
   onRemix: () => void;
   onSaveLevel: () => void;
+  onShareLevel: () => void;
 }
 
 export class TowerPause {
@@ -55,6 +57,7 @@ export class TowerPause {
   private readonly quitBtn: HTMLButtonElement;
   private readonly remixBtn: HTMLButtonElement;
   private readonly saveLevelBtn: HTMLButtonElement;
+  private readonly shareLevelBtn: HTMLButtonElement;
   private readonly mapSlot: HTMLElement;
   private readonly confirmRoot: HTMLElement;
   private readonly confirmTitle: HTMLElement;
@@ -160,6 +163,13 @@ export class TowerPause {
       data: { saveLevel: "", freeOnly: "" },
       onClick: () => this.callbacks.onSaveLevel(),
     });
+    this.shareLevelBtn = createButton({
+      label: "Share",
+      className: styles.primary,
+      data: { shareLevel: "", freeOnly: "" },
+      hidden: true,
+      onClick: () => this.callbacks.onShareLevel(),
+    });
     this.require("[data-actions-slot]").replaceWith(
       createActions({
         className: styles.actions,
@@ -173,6 +183,7 @@ export class TowerPause {
           }),
           this.remixBtn,
           this.saveLevelBtn,
+          this.shareLevelBtn,
           this.saveBtn,
           this.saveLeaveBtn,
           this.clearBtn,
@@ -257,6 +268,7 @@ export class TowerPause {
     this.timeEl.textContent = formatTime(stats.seconds);
     this.floorLabel.textContent = `Floor ${stats.floor}`;
     this.clearBtn.hidden = stats.mode !== "campaign" || !stats.hasSave;
+    this.shareLevelBtn.hidden = stats.mode !== "free" || !stats.canShare;
     this.tower.setRun(stats.sizes, stats.floor, stats.mode === "campaign", stats.themes);
     this.floorThumb.replaceChildren();
     if (stats.maze) {

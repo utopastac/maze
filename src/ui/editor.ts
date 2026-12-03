@@ -22,17 +22,19 @@ import {
   paintSwitch,
   paintWarp,
   pendingSwitch,
+  relinkSwitchAt,
   resizeMaze,
   setBlock,
   setBoost,
-  setCollectible,
   setCrumble,
   setIce,
   setInteriorWall,
   setPit,
   tileAt,
   toggleCollectible,
+  unlinkSwitchAt,
   type Direction,
+  type GridPoint,
   type LiftedTile,
   type Maze,
   type WallAxis,
@@ -86,6 +88,7 @@ import {
 } from "../core/tower.ts";
 import { installTilePreviewCss } from "../render/tilePreviewCss.ts";
 import {
+  cellMatchesBrush,
   describeCell,
   describeLift,
   elementAt,
@@ -97,6 +100,14 @@ import {
   switchTone,
   type CellPaint,
 } from "./editorBoardPaint.ts";
+import {
+  applyPalettePlacement,
+  isNearWallSeam,
+  lastPendingSwitchTone,
+  moveFloorMarker,
+  removeCellPickup,
+  swapFloorMarkers,
+} from "./editorCellActions.ts";
 import {
   BUILD_TOOLS,
   DIR_WORD,
@@ -123,6 +134,9 @@ import { EditorHistory } from "./editorHistory.ts";
 import { EditorPhysicsPanel } from "./editorPhysicsPanel.ts";
 import { EditorTileMenu } from "./editorTileMenu.ts";
 
+export const HOLD_PICKUP_MS = 220;
+export const HOLD_MOVE_SLOP_PX = 6;
+
 export type EditorMode = "share" | "campaign";
 
 export interface EditorCallbacks {
@@ -145,6 +159,16 @@ type TileDrag = {
   from: { c: number; r: number };
   over: { c: number; r: number };
   moved: boolean;
+  held: boolean;
+};
+
+type PendingHold = {
+  pointerId: number;
+  point: GridPoint;
+  lift: LiftedTile;
+  downX: number;
+  downY: number;
+  timer: number;
 };
 
 export class LevelEditor {
@@ -208,6 +232,9 @@ export class LevelEditor {
   private wallDrag: WallDrag | null = null;
   private readonly gateStroke = new Set<string>();
   private tileDrag: TileDrag | null = null;
+  private pendingHold: PendingHold | null = null;
+  private holdMoveTimer = 0;
+  private pairingMode: "switch" | "warp" | null = null;
   private brushHover: { c: number; r: number } | null = null;
   private toolPeek: PaletteKind | null = null;
   private boostMenuAt: { c: number; r: number } | null = null;
@@ -364,7 +391,7 @@ export class LevelEditor {
                     <button type="button" class="${styles.deleteBtn}" data-delete-line hidden data-tip="${tipAttr(EDITOR_TIPS.deleteLine)}" data-tip-side="top" aria-label="Delete">${iconSvg("minus")}</button>
                   </div>
                 </div>
-                <div class="${styles.tileMenu}" data-tile-menu hidden role="menu" aria-label="Place tile"></div>
+                <div class="${styles.tileMenu}" data-tile-menu hidden role="menu" aria-label="Tile options"></div>
               </div>
               <div class="${styles.toast}" data-hint hidden aria-live="polite">
                 <p class="${styles.toastTitle}" data-hint-title></p>
@@ -441,7 +468,7 @@ export class LevelEditor {
       this.cells,
       {
         draft: () => this.draft,
-        isBusy: () => this.pointerId !== null || this.tileDrag !== null,
+        isBusy: () => this.pointerId !== null || this.tileDrag !== null || this.pendingHold !== null,
         isPairing: () => this.pairing() !== null,
         hideTileMenu: () => this.hideTileMenu(),
         onInsert: (kind, at) => this.insertAt(kind, at),
@@ -461,8 +488,15 @@ export class LevelEditor {
       menu: this.require("[data-tile-menu]"),
       boardWrap: this.require("[data-board-wrap]"),
       cells: this.cells,
-      onPlace: (kind) => this.placeFromMenu(kind),
-      onPickBoostDir: (dir) => this.pickBoostDir(dir),
+      onPlace: (point, kind) => this.placeTileAt(point, kind),
+      onRemovePickup: (point) => this.removePickupAt(point),
+      onPickBoostDir: (point, dir) => this.setBoostDirAt(point, dir),
+      onLinkSwitch: (point) => this.startRelinkSwitch(point),
+      onUnlinkSwitch: (point) => this.clearSwitchLink(point),
+      onLinkWarp: (point) => this.startRelinkWarp(point),
+      onSelectTool: (tool) => this.setBrush(tool),
+      onMoveMarker: (point, marker) => this.moveMarkerTo(point, marker),
+      onSwapEnds: () => this.swapFloorEnds(),
     });
     this.undoBtn = this.require("[data-undo]");
     this.redoBtn = this.require("[data-redo]");
@@ -490,7 +524,6 @@ export class LevelEditor {
     });
     this.tips = installTooltips(this.root);
     this.mountPalette();
-    this.tileMenu.mount();
     this.mountThemes();
     this.mountSkies();
     this.physicsPanel.mount();
@@ -593,13 +626,14 @@ export class LevelEditor {
     this.physicsEnable.addEventListener("change", () => {
       this.setPhysicsEnabled(this.physicsEnable.checked);
     });
-    this.root.addEventListener("pointerdown", this.onSettingsPointerDown);
+    this.root.addEventListener("pointerdown", this.onRootPointerDown);
     this.board.addEventListener("pointerdown", this.onPointerDown);
     this.board.addEventListener("pointermove", this.onPointerMove);
     this.board.addEventListener("pointerup", this.onPointerUp);
     this.board.addEventListener("pointercancel", this.onPointerUp);
+    this.board.addEventListener("lostpointercapture", this.onLostPointerCapture);
     this.board.addEventListener("pointerleave", this.onPairHoverLeave);
-    this.board.addEventListener("contextmenu", (event) => event.preventDefault());
+    this.board.addEventListener("contextmenu", this.onBoardContextMenu);
     window.addEventListener("keydown", this.onKey, true);
     this.syncPalette();
   }
@@ -639,6 +673,7 @@ export class LevelEditor {
     }
     this.floorIndex = 0;
     this.brush = "move";
+    this.pairingMode = null;
     this.resetHistory();
     this.syncName();
     this.syncSize();
@@ -660,6 +695,8 @@ export class LevelEditor {
     this.pointerId = null;
     this.stroke = null;
     this.wallDrag = null;
+    this.pairingMode = null;
+    this.clearPendingHold();
     this.clearTileDrag();
     this.gridChrome.reset();
     this.hideTileMenu();
@@ -719,6 +756,8 @@ export class LevelEditor {
     this.floorIndex = Math.min(entry.floorIndex, this.tower.floors.length - 1);
     this.stroke = null;
     this.wallDrag = null;
+    this.pairingMode = null;
+    this.clearPendingHold();
     this.clearTileDrag();
     this.hideTileMenu();
     this.hideSettingsPanel();
@@ -746,6 +785,7 @@ export class LevelEditor {
     if (this.pairing()) return;
     this.snapshot();
     clearInterior(this.draft);
+    this.pairingMode = null;
     this.hideTileMenu();
     this.clearLineSelect();
     this.renderBoard();
@@ -770,6 +810,8 @@ export class LevelEditor {
     repairTower(this.tower);
     this.stroke = null;
     this.wallDrag = null;
+    this.pairingMode = null;
+    this.clearPendingHold();
     this.clearTileDrag();
     this.hideTileMenu();
     this.clearLineSelect();
@@ -813,7 +855,13 @@ export class LevelEditor {
 
   private openTileMenu(point: { c: number; r: number }): void {
     if (this.pairing()) return;
-    this.tileMenu.openTile(point);
+    this.tileMenu.openTile({
+      maze: this.draft,
+      point,
+      floorIndex: this.floorIndex,
+      floorCount: this.tower.floors.length,
+      activeBrush: this.brush,
+    });
   }
 
   private openBoostDirMenu(point: { c: number; r: number }): void {
@@ -828,12 +876,14 @@ export class LevelEditor {
   }
 
   private pairing(): "switch" | "warp" | null {
-    if (pendingSwitch(this.draft)) return "switch";
-    if (loneWarpPair(this.draft) !== null) return "warp";
+    if (this.pairingMode === "switch" && pendingSwitch(this.draft)) return "switch";
+    if (this.pairingMode === "warp" && loneWarpPair(this.draft) !== null) return "warp";
+    this.pairingMode = null;
     return null;
   }
 
   private enterPairing(kind: "switch" | "warp"): void {
+    this.pairingMode = kind;
     this.brush = kind;
     this.hideTileMenu();
     this.syncFloors();
@@ -845,6 +895,7 @@ export class LevelEditor {
 
   private cancelPairing(): boolean {
     if (!this.pairing()) return false;
+    this.pairingMode = null;
     if (this.history.canUndo) {
       this.undo();
       return true;
@@ -861,45 +912,69 @@ export class LevelEditor {
     return true;
   }
 
-  private placeFromMenu(kind: PaletteKind | "clear"): void {
-    const point = this.tileMenu.at;
-    this.hideTileMenu();
-    if (!point) return;
+  private placeTileAt(point: GridPoint, kind: PaletteKind | "clear"): void {
+    const wasBoost = tileAt(this.draft, point.c, point.r)?.kind === "boost";
     this.snapshot();
-    if (kind === "clear") clearFloor(this.draft, point);
-    else if (kind === "pit") setPit(this.draft, point, true);
-    else if (kind === "boost") {
-      setBoost(this.draft, point, this.boostDir);
-      this.syncCells();
-      this.syncWalls();
-      this.refreshHint();
-      this.openBoostDirMenu(point);
-      return;
-    } else if (kind === "ice") setIce(this.draft, point);
-    else if (kind === "crumble") setCrumble(this.draft, point);
-    else if (kind === "block") setBlock(this.draft, point);
-    else if (kind === "switch") {
-      paintSwitch(this.draft, point);
-      if (pendingSwitch(this.draft)) this.enterPairing("switch");
-    } else if (kind === "warp") {
-      paintWarp(this.draft, point);
-      if (loneWarpPair(this.draft) !== null) this.enterPairing("warp");
-      else this.brushHover = null;
-    } else if (isCollectibleKind(kind)) setCollectible(this.draft, kind, point, true);
+    const outcome = applyPalettePlacement(this.draft, point, kind, this.boostDir);
+    if (outcome === "switch") this.enterPairing("switch");
+    else if (outcome === "warp") this.enterPairing("warp");
+    else if (kind === "warp") this.brushHover = null;
+    this.syncCells();
+    this.syncWalls();
+    this.syncHeartNeed();
+    this.refreshHint();
+    if (outcome === "boost" && !wasBoost) this.openBoostDirMenu(point);
+  }
+
+  private removePickupAt(point: GridPoint): void {
+    this.snapshot();
+    if (!removeCellPickup(this.draft, point)) return;
+    this.syncCells();
+    this.syncWalls();
+    this.syncHeartNeed();
+    this.refreshHint();
+  }
+
+  private setBoostDirAt(point: GridPoint, dir: Direction): void {
+    this.snapshot();
+    this.boostDir = dir;
+    setBoost(this.draft, point, dir);
+    this.syncCells();
+    this.syncWalls();
+  }
+
+  private startRelinkSwitch(point: GridPoint): void {
+    this.snapshot();
+    if (relinkSwitchAt(this.draft, point)) this.enterPairing("switch");
+  }
+
+  private clearSwitchLink(point: GridPoint): void {
+    this.snapshot();
+    if (!unlinkSwitchAt(this.draft, point)) return;
     this.syncCells();
     this.syncWalls();
     this.refreshHint();
   }
 
-  private pickBoostDir(dir: Direction): void {
-    const point = this.tileMenu.at;
-    if (!point) return;
+  private startRelinkWarp(point: GridPoint): void {
+    const tile = tileAt(this.draft, point.c, point.r);
+    if (tile?.kind === "warp" && loneWarpPair(this.draft) === tile.pair) this.enterPairing("warp");
+  }
+
+  private moveMarkerTo(point: GridPoint, marker: "start" | "goal" | "hatch"): void {
     this.snapshot();
-    this.boostDir = dir;
-    setBoost(this.draft, point, dir);
-    this.hideTileMenu();
+    if (!moveFloorMarker(this.tower, this.floorIndex, point, marker)) return;
     this.syncCells();
     this.syncWalls();
+    this.syncHeartNeed();
+  }
+
+  private swapFloorEnds(): void {
+    this.snapshot();
+    if (!swapFloorMarkers(this.tower, this.floorIndex)) return;
+    this.syncCells();
+    this.syncWalls();
+    this.syncHeartNeed();
   }
 
   private mountThemes(): void {
@@ -980,11 +1055,14 @@ export class LevelEditor {
     this.endEdit();
   }
 
-  private onSettingsPointerDown = (event: PointerEvent): void => {
-    if (this.settingsPanel.hidden) return;
+  private onRootPointerDown = (event: PointerEvent): void => {
     const target = event.target as Node | null;
-    if (target && this.settingsField.contains(target)) return;
-    this.hideSettingsPanel();
+    if (!this.settingsPanel.hidden && !(target && this.settingsField.contains(target))) {
+      this.hideSettingsPanel();
+    }
+    if (this.tileMenu.at && !this.tileMenu.contains(target)) {
+      this.hideTileMenu();
+    }
   };
 
   private setPhysicsEnabled(enabled: boolean): void {
@@ -1074,6 +1152,7 @@ export class LevelEditor {
     if (this.tower.floors.length > 1) this.tower = { floors: [cloneTower(this.tower).floors[0]!] };
     this.floorIndex = 0;
     this.brush = "move";
+    this.pairingMode = null;
     this.resetHistory();
     this.syncName();
     this.syncSize();
@@ -1189,6 +1268,7 @@ export class LevelEditor {
     }
     this.gridChrome.clearSelection();
     this.gridChrome.hideGap();
+    this.hideTileMenu();
     this.syncSize();
     this.renderBoard();
   }
@@ -1199,6 +1279,7 @@ export class LevelEditor {
     this.tower = deleteFloorColumn(this.tower, this.floorIndex, index);
     this.gridChrome.clearSelection();
     this.gridChrome.hideGap();
+    this.hideTileMenu();
     this.syncSize();
     this.renderBoard();
   }
@@ -1209,6 +1290,7 @@ export class LevelEditor {
     this.tower = deleteFloorRow(this.tower, this.floorIndex, index);
     this.gridChrome.clearSelection();
     this.gridChrome.hideGap();
+    this.hideTileMenu();
     this.syncSize();
     this.renderBoard();
   }
@@ -1232,7 +1314,10 @@ export class LevelEditor {
     this.floorIndex = index;
     this.stroke = null;
     this.wallDrag = null;
+    this.pairingMode = null;
+    this.clearPendingHold();
     this.clearTileDrag();
+    this.hideTileMenu();
     this.hideSettingsPanel();
     this.syncFloors();
     this.syncPalette();
@@ -1255,7 +1340,10 @@ export class LevelEditor {
     }
     this.stroke = null;
     this.wallDrag = null;
+    this.pairingMode = null;
+    this.clearPendingHold();
     this.clearTileDrag();
+    this.hideTileMenu();
     this.syncFloors();
     this.syncPalette();
     this.syncThemes();
@@ -1318,7 +1406,10 @@ export class LevelEditor {
     this.clearLineSelect();
     this.stroke = null;
     this.wallDrag = null;
+    this.pairingMode = null;
+    this.clearPendingHold();
     this.clearTileDrag();
+    this.hideTileMenu();
     this.syncFloors();
     this.syncPalette();
     this.syncThemes();
@@ -1359,8 +1450,7 @@ export class LevelEditor {
     if (pairing) this.board.dataset.pairing = pairing;
     else delete this.board.dataset.pairing;
     if (pairing === "switch") {
-      const pending = this.draft.tiles.find((tile) => tile.kind === "switch" && tile.wall === null);
-      const tone = pending && pending.kind === "switch" ? pending.tone % 6 : 0;
+      const tone = lastPendingSwitchTone(this.draft);
       this.board.style.setProperty("--switch-link", `var(--maze-switch-${tone})`);
     } else {
       this.board.style.removeProperty("--switch-link");
@@ -1441,13 +1531,15 @@ export class LevelEditor {
     const loneWarp = this.pairing() === "warp" ? loneWarpPair(this.draft) : null;
     const last = this.tower.floors.length - 1;
     let paint = describeCell(this.draft, c, r, resolvedOpenPairs, this.floorIndex === last, this.floorIndex > 0);
-    const isSource = !!drag && drag.from.c === c && drag.from.r === r;
+    const isSource = !!drag && (!drag.held || drag.moved) && drag.from.c === c && drag.from.r === r;
+    const isHeld = !!drag && drag.held && !drag.moved && drag.from.c === c && drag.from.r === r;
     const isOver = !!drag && drag.moved && drag.over.c === c && drag.over.r === r;
     const here = tileAt(this.draft, c, r);
     const isPairSource = loneWarp !== null && here?.kind === "warp" && here.pair === loneWarp;
     const isBrushHover = !!hoverAt && hoverAt.c === c && hoverAt.r === r && !isPairSource;
     const isSelectHover = !!selectHover && selectHover.c === c && selectHover.r === r && !isSource;
-    const ghost = isBrushHover && hoverBrush ? this.describeBrushGhost(hoverBrush, c, r) : null;
+    const matchHover = isBrushHover && hoverBrush && !drag ? cellMatchesBrush(this.draft, c, r, hoverBrush) : false;
+    const ghost = isBrushHover && hoverBrush && !matchHover ? this.describeBrushGhost(hoverBrush, c, r) : null;
     if (isOver && this.canDropAt(drag.over, drag.lift)) {
       paint = describeLift(drag.lift, c, r, this.floorIndex > 0);
     } else if (ghost?.ok) {
@@ -1483,6 +1575,9 @@ export class LevelEditor {
     if (isOver) {
       cell.dataset.drop = this.canDropAt(drag.over, drag.lift) ? "ok" : "no";
       delete cell.dataset.preview;
+    } else if (isHeld) {
+      cell.dataset.drop = "ok";
+      delete cell.dataset.preview;
     } else if (ghost) {
       cell.dataset.preview = ghost.ok ? "ok" : "no";
       delete cell.dataset.drop;
@@ -1493,7 +1588,7 @@ export class LevelEditor {
     const menuOn = this.tileMenu.isOpenAt(c, r);
     if (menuOn) cell.dataset.menu = "true";
     else delete cell.dataset.menu;
-    if (isSelectHover && !menuOn) cell.dataset.hover = "true";
+    if ((isSelectHover || matchHover) && !menuOn) cell.dataset.hover = "true";
     else delete cell.dataset.hover;
     if (this.pairing() === "warp" && !isPairSource) {
       const linkOk = loneWarp !== null
@@ -1556,6 +1651,31 @@ export class LevelEditor {
     wall.setAttribute("aria-label", `${direction} wall, ${open ? "open" : "closed"}${linked}${passage}`);
   }
 
+  private onBoardContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+    if (this.pointerId !== null || this.tileDrag || this.pendingHold) return;
+    if (this.pairing()) this.cancelPairing();
+    const point = this.cellAt(event.clientX, event.clientY);
+    if (!point) {
+      this.hideTileMenu();
+      return;
+    }
+    this.openTileMenu(point);
+  };
+
+  private onLostPointerCapture = (event: PointerEvent): void => {
+    if (event.pointerId !== this.pointerId) return;
+    this.pointerId = null;
+    this.stroke = null;
+    this.wallDrag = null;
+    this.gateStroke.clear();
+    this.boostMenuAt = null;
+    this.boostGesture = null;
+    this.clearPendingHold();
+    this.clearTileDrag();
+    this.endEdit();
+  };
+
   private onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0 || this.pointerId !== null) return;
     event.preventDefault();
@@ -1565,11 +1685,12 @@ export class LevelEditor {
     this.gateStroke.clear();
     this.boostMenuAt = null;
     this.boostGesture = null;
+    this.clearPendingHold();
     this.clearTileDrag();
     if (this.gridChrome.selectedLine) this.clearLineSelect();
     this.hideGap();
     if (!this.tileMenu.contains(event.target as Node)) this.hideTileMenu();
-    this.board.setPointerCapture(event.pointerId);
+    this.board.setPointerCapture?.(event.pointerId);
 
     const pair = this.pairing();
     if (pair === "switch") {
@@ -1578,7 +1699,10 @@ export class LevelEditor {
         this.snapshot();
         this.stroke = "close";
         this.bindSwitch(wall);
-        if (!pendingSwitch(this.draft)) this.brush = "move";
+        if (!pendingSwitch(this.draft)) {
+          this.pairingMode = null;
+          this.brush = "move";
+        }
         this.syncPalette();
         this.syncCells();
         this.syncWalls();
@@ -1603,6 +1727,18 @@ export class LevelEditor {
 
     if (this.brush === "move" && this.beginTileDrag(event.clientX, event.clientY)) return;
 
+    const point = this.cellAt(event.clientX, event.clientY);
+    const lift = point ? this.liftableAt(point) : null;
+    const wall = elementAt(event.clientX, event.clientY, "data-wall");
+    const wallAction = wall !== null
+      && (this.brush === "wall" || this.brush === "gate" || (this.brush === "erase" && wall.dataset.open !== "true"))
+      && (!lift || this.nearWallEdge(wall, event.clientX, event.clientY));
+
+    if (!wallAction && point && lift) {
+      this.startPendingHold(event.pointerId, point, lift, event.clientX, event.clientY);
+      return;
+    }
+
     if (this.brush === "wall") {
       this.beginWallDrag(event.clientX, event.clientY);
       if (this.wallDrag) return;
@@ -1615,6 +1751,32 @@ export class LevelEditor {
     if (event.pointerId !== this.pointerId) {
       this.updateBrushHover(event.clientX, event.clientY);
       return;
+    }
+    if (this.pendingHold) {
+      const hold = this.pendingHold;
+      const dist = Math.hypot(event.clientX - hold.downX, event.clientY - hold.downY);
+      const nowCell = this.cellAt(event.clientX, event.clientY);
+      if (dist < HOLD_MOVE_SLOP_PX && nowCell && samePoint(nowCell, hold.point)) {
+        return;
+      }
+      this.clearPendingHold();
+      const fixedEnd = hold.lift.kind === "start" || hold.lift.kind === "goal" || hold.lift.kind === "hatch";
+      if (fixedEnd || this.brush === "wall" || this.brush === "gate") {
+        this.beginTileDragAt(hold.point, hold.lift, false);
+        this.extendTileDrag(event.clientX, event.clientY);
+        return;
+      }
+      if (!cellMatchesBrush(this.draft, hold.point.c, hold.point.r, this.brush)) {
+        if (this.brush === "erase") {
+          this.beginEdit();
+          clearFloor(this.draft, hold.point);
+          this.syncCells();
+          this.syncWalls();
+          this.syncHeartNeed();
+        } else {
+          this.applyPaint(hold.downX, hold.downY);
+        }
+      }
     }
     if (this.tileDrag) {
       this.extendTileDrag(event.clientX, event.clientY);
@@ -1762,6 +1924,8 @@ export class LevelEditor {
 
   private onPointerUp = (event: PointerEvent): void => {
     if (event.pointerId !== this.pointerId) return;
+    const hold = this.pendingHold;
+    this.clearPendingHold();
     const drag = this.tileDrag;
     const hadWallDrag = this.wallDrag !== null;
     const hadStroke = this.stroke !== null;
@@ -1773,6 +1937,32 @@ export class LevelEditor {
     this.gateStroke.clear();
     this.boostMenuAt = null;
     this.boostGesture = null;
+    if (hold) {
+      if (!this.pairing() && cellMatchesBrush(this.draft, hold.point.c, hold.point.r, this.brush)) {
+        this.openTileMenu(hold.point);
+        return;
+      }
+      if (this.brush === "erase") {
+        this.beginEdit();
+        clearFloor(this.draft, hold.point);
+        this.syncCells();
+        this.syncWalls();
+        this.syncHeartNeed();
+        this.endEdit();
+        return;
+      }
+      this.applyPaint(hold.downX, hold.downY);
+      const afterMenuAt = this.boostMenuAt;
+      const afterGesture = this.boostGesture;
+      this.stroke = null;
+      this.boostMenuAt = null;
+      this.boostGesture = null;
+      this.endEdit();
+      if (afterGesture === "paint" && afterMenuAt && this.brush === "boost" && !this.pairing()) {
+        this.openBoostDirMenu(afterMenuAt);
+      }
+      return;
+    }
     if (drag && drag.moved) {
       if (this.canDropAt(drag.over, drag.lift)) {
         this.snapshot();
@@ -1781,22 +1971,28 @@ export class LevelEditor {
       this.clearTileDrag();
       this.syncCells();
       this.syncWalls();
+      this.syncHeartNeed();
       this.endEdit();
       return;
     }
     const clickAt = drag?.from ?? (!hadWallDrag && !hadStroke ? this.cellAt(event.clientX, event.clientY) : null);
+    const wasHeld = drag?.held === true;
     this.clearTileDrag();
     this.endEdit();
     if (boostGesture === "paint" && boostMenuAt && this.brush === "boost" && !this.pairing()) {
       this.openBoostDirMenu(boostMenuAt);
       return;
     }
-    if (!this.pairing() && this.brush === "move" && !hadWallDrag && !hadStroke && clickAt) {
+    if (!this.pairing() && this.brush === "move" && !wasHeld && !hadWallDrag && !hadStroke && clickAt) {
       this.openTileMenu(clickAt);
     }
   };
 
   private clearTileDrag(): void {
+    if (this.holdMoveTimer !== 0) {
+      window.clearTimeout(this.holdMoveTimer);
+      this.holdMoveTimer = 0;
+    }
     this.tileDrag = null;
     this.board.classList.remove(styles.dragging);
     for (const cell of this.cells.values()) {
@@ -1804,6 +2000,33 @@ export class LevelEditor {
       delete cell.dataset.drop;
     }
     if (this.hoverBrush() && this.brushHover) this.syncCells();
+  }
+
+  private clearPendingHold(): void {
+    if (!this.pendingHold) return;
+    window.clearTimeout(this.pendingHold.timer);
+    this.pendingHold = null;
+  }
+
+  private startPendingHold(
+    pointerId: number,
+    point: GridPoint,
+    lift: LiftedTile,
+    downX: number,
+    downY: number,
+  ): void {
+    this.clearPendingHold();
+    const timer = window.setTimeout(() => {
+      const active = this.pendingHold;
+      if (!active || active.pointerId !== pointerId) return;
+      this.pendingHold = null;
+      this.beginTileDragAt(active.point, active.lift, true);
+    }, HOLD_PICKUP_MS);
+    this.pendingHold = { pointerId, point, lift, downX, downY, timer };
+  }
+
+  private nearWallEdge(wall: HTMLElement, x: number, y: number): boolean {
+    return isNearWallSeam(this.board, this.draft, wall, x, y);
   }
 
   private applyPaint(x: number, y: number): void {
@@ -1903,20 +2126,34 @@ export class LevelEditor {
     if (brush === "warp" || brush === "switch") this.refreshHint();
   }
 
-  private beginTileDrag(x: number, y: number): boolean {
-    const point = this.cellAt(x, y);
-    if (!point) return false;
+  private liftableAt(point: GridPoint): LiftedTile | null {
     const last = this.tower.floors.length - 1;
-    const lift = liftAt(this.draft, point, {
-      start: this.floorIndex === 0,
+    return liftAt(this.draft, point, {
+      start: true,
       goal: this.floorIndex === last,
       hatch: this.floorIndex !== last,
     });
+  }
+
+  private beginTileDrag(x: number, y: number): boolean {
+    const point = this.cellAt(x, y);
+    if (!point) return false;
+    const lift = this.liftableAt(point);
     if (!lift) return false;
-    this.tileDrag = { lift, from: point, over: point, moved: false };
+    this.beginTileDragAt(point, lift, false);
+    this.holdMoveTimer = window.setTimeout(() => {
+      this.holdMoveTimer = 0;
+      if (!this.tileDrag || this.tileDrag.moved) return;
+      this.tileDrag.held = true;
+      this.syncCell(this.tileDrag.from.c, this.tileDrag.from.r);
+    }, HOLD_PICKUP_MS);
+    return true;
+  }
+
+  private beginTileDragAt(point: GridPoint, lift: LiftedTile, held: boolean): void {
+    this.tileDrag = { lift, from: point, over: point, moved: false, held };
     this.board.classList.add(styles.dragging);
     this.syncCells();
-    return true;
   }
 
   private extendTileDrag(x: number, y: number): void {
@@ -1925,10 +2162,14 @@ export class LevelEditor {
     const point = this.cellAt(x, y);
     if (!point) return;
     if (drag.over.c === point.c && drag.over.r === point.r) return;
+    const wasMoved = drag.moved;
     const prev = drag.over;
     drag.over = point;
     drag.moved = drag.moved || !samePoint(point, drag.from);
     const openPairs = openWarpPairs(this.draft);
+    if (!wasMoved && drag.moved && !samePoint(prev, drag.from)) {
+      this.syncCell(drag.from.c, drag.from.r, openPairs);
+    }
     this.syncCell(prev.c, prev.r, openPairs);
     this.syncCell(point.c, point.r, openPairs);
   }
@@ -1944,7 +2185,9 @@ export class LevelEditor {
       setHatch(this.tower, this.floorIndex, to);
       return !!this.draft.hatch && samePoint(this.draft.hatch, to);
     }
-    return moveLifted(this.draft, from, to, lift);
+    const moved = moveLifted(this.draft, from, to, lift);
+    if (moved && lift.kind === "start") repairTower(this.tower);
+    return moved;
   }
 
   private cellAt(x: number, y: number): { c: number; r: number } | null {

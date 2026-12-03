@@ -111,6 +111,7 @@ export class App {
   private tower: Tower | null = null;
   private runTower: Tower | null = null;
   private authored: Tower | null = null;
+  private customLevel = false;
   private mode: Mode = "free";
   private readonly session = new CampaignSession();
   private pickerCampaign: Campaign | null = null;
@@ -222,6 +223,7 @@ export class App {
       onAuthor: () => this.openEditor("campaign"),
       onWins: () => this.toggleWinGallery(),
       onWinScene: (index) => this.jumpWinScene(index),
+      onShare: () => void this.shareCurrentLevel(),
       onPause: () => this.openPause(),
     });
     this.hud.setKeybinds(this.settings.keybinds);
@@ -238,6 +240,7 @@ export class App {
       onNewRun: () => this.restartCampaignFresh(),
       onRemix: () => this.remixFromPause(),
       onSaveLevel: () => this.saveLevelFromPause(),
+      onShareLevel: () => void this.shareCurrentLevel(),
     });
     this.home = new Home(home, {
       onPick: (action) => this.pickHome(action),
@@ -491,8 +494,10 @@ export class App {
     this.hud.setWinsSelected(false);
     this.hud.setWinGallery(false);
     this.mode = "free";
+    this.customLevel = false;
     this.session.reset();
     this.hud.setCampaign(false);
+    this.hud.setShareAvailable(false);
     this.hud.setPauseAvailable(false);
     this.sim?.dispose();
     this.sim = null;
@@ -533,11 +538,12 @@ export class App {
   }
 
   private mount(seed: number): void {
-    this.mountTower(generateTower(seed, 7, 7, 3), false);
+    this.mountTower(generateTower(seed, 7, 7, 3), false, false);
   }
 
-  private mountTower(tower: Tower, shared: boolean): void {
+  private mountTower(tower: Tower, shared: boolean, custom = shared): void {
     this.mode = "free";
+    this.customLevel = custom;
     this.session.reset();
     this.hud.setCampaign(false);
     const view = this.view;
@@ -558,6 +564,7 @@ export class App {
     const view = this.view;
     if (!campaign || !view) return;
     this.mode = "campaign";
+    this.customLevel = false;
     this.runTower = null;
     const start = Math.min(campaign.floors.length - 1, Math.max(0, fromFloor - 1));
     const count = Math.min(CAMPAIGN_FLOOR_WINDOW, campaign.floors.length - start);
@@ -620,6 +627,7 @@ export class App {
     this.syncCollectHud();
     this.playHud.setVisible(true);
     this.syncPlayHud();
+    this.hud.setShareAvailable(this.mode === "free" && this.customLevel);
     this.hud.setPauseAvailable(true);
     if (this.enteringPlay) {
       this.playHud.setSuppressPlayChrome(true);
@@ -800,7 +808,7 @@ export class App {
   private playSavedLevel(tower: Tower): void {
     this.closeSavedLevels(false);
     this.playReturn = null;
-    this.mountTower(cloneTower(tower), false);
+    this.mountTower(cloneTower(tower), false, true);
     this.markPlaying();
     this.resize();
   }
@@ -822,6 +830,7 @@ export class App {
       maze.hatch = null;
     }
     this.mode = "free";
+    this.customLevel = false;
     this.session.reset();
     this.hud.setCampaign(false);
     this.tower = { floors: [maze] };
@@ -895,7 +904,7 @@ export class App {
       return;
     }
     if (this.runTower) {
-      this.mountTower(cloneTower(this.runTower), hasLevelHash(location.hash));
+      this.mountTower(cloneTower(this.runTower), hasLevelHash(location.hash), this.customLevel);
       this.resize();
       return;
     }
@@ -1392,6 +1401,7 @@ export class App {
       showGoal: this.floorAt >= (campaignMode ? CAMPAIGN_FLOORS : this.floorCount),
       landing: this.floorAt > 1,
       hasSave: this.session.hasSave(),
+      canShare: !campaignMode && this.customLevel,
       note,
     };
   }
@@ -1412,6 +1422,18 @@ export class App {
     }
     this.toast.show(`Saved “${saved.name}”`);
     this.pause.update(this.towerPauseStats());
+  }
+
+  private async shareCurrentLevel(): Promise<void> {
+    if (this.mode !== "free" || !this.customLevel || !this.runTower) return;
+    const result = await this.publish(this.runTower);
+    if (result !== null) {
+      this.router.set({ kind: "level" });
+      this.setShellScreen("level");
+    }
+    if (result === null) this.toast.show("Too big to share");
+    else if (result) this.toast.show("Link copied");
+    else this.toast.show("Couldn’t copy — link is in the address bar");
   }
 
   private runState(): CampaignRunState {
@@ -1505,7 +1527,7 @@ export class App {
       return;
     }
     if (this.runTower) {
-      this.mountTower(cloneTower(this.runTower), hasLevelHash(location.hash));
+      this.mountTower(cloneTower(this.runTower), hasLevelHash(location.hash), this.customLevel);
       this.resize();
       return;
     }
@@ -1535,7 +1557,7 @@ export class App {
     this.finishEditing(false);
     this.playReturn = fromCreate || mode === "share" ? { kind: "create" } : null;
     const shared = mode === "share" && !fromCreate;
-    this.mountTower(tower, shared);
+    this.mountTower(tower, shared, true);
     this.markPlaying(shared);
     this.resize();
   }

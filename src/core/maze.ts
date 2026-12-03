@@ -522,7 +522,9 @@ export function setInteriorWall(maze: Maze, axis: WallAxis, c: number, r: number
 }
 
 export function placeStart(maze: Maze, cell: GridPoint): boolean {
-  if (!contains(maze, cell) || same(cell, maze.goal) || (maze.hatch && same(cell, maze.hatch))) return false;
+  const exit = maze.hatch ?? maze.goal;
+  if (!contains(maze, cell) || same(cell, exit)) return false;
+  if (maze.hatch) maze.goal = { ...maze.hatch };
   maze.start = { c: cell.c, r: cell.r };
   maze.holes = maze.holes.filter((hole) => !same(hole, cell));
   clearTile(maze, cell);
@@ -732,6 +734,28 @@ export function pendingSwitch(maze: Maze): boolean {
   return maze.tiles.some((tile) => tile.kind === "switch" && tile.wall === null);
 }
 
+/** Clear any existing wall binding on the switch at `cell` and queue it for linking. */
+export function relinkSwitchAt(maze: Maze, cell: GridPoint): boolean {
+  const index = maze.tiles.findIndex((tile) => tile.kind === "switch" && same(tile, cell));
+  if (index < 0) return false;
+  const tile = maze.tiles[index];
+  if (!tile || tile.kind !== "switch") return false;
+  tile.wall = null;
+  if (index < maze.tiles.length - 1) {
+    maze.tiles.splice(index, 1);
+    maze.tiles.push(tile);
+  }
+  return true;
+}
+
+/** Remove the wall link from the switch at `cell`, leaving the switch plate unlinked. */
+export function unlinkSwitchAt(maze: Maze, cell: GridPoint): boolean {
+  const tile = tileAt(maze, cell.c, cell.r);
+  if (!tile || tile.kind !== "switch" || tile.wall === null) return false;
+  tile.wall = null;
+  return true;
+}
+
 /** Drop an unfinished switch plate or lone warp so pairing can end. */
 export function cancelPendingPair(maze: Maze): boolean {
   const before = maze.tiles.length;
@@ -804,7 +828,10 @@ export function canDropLifted(maze: Maze, from: GridPoint, to: GridPoint, lift: 
   if (lift.kind === "hatch") return false;
   if (!contains(maze, to)) return false;
   if (same(from, to)) return true;
-  if (lift.kind === "start") return !same(to, maze.goal) && !(maze.hatch && same(to, maze.hatch));
+  if (lift.kind === "start") {
+    const exit = maze.hatch ?? maze.goal;
+    return !same(to, exit);
+  }
   if (lift.kind === "goal") return !same(to, maze.start) && !(maze.hatch && same(to, maze.hatch));
   if (isCollectibleKind(lift.kind)) {
     return collectibleOk(maze, to);

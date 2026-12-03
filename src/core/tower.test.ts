@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { interiorClosed } from "./maze.ts";
-import { addFloor, DEFAULT_MAX_HEARTS, generateTower, maxHeartsOf } from "./tower.ts";
+import { interiorClosed, liftAt, moveLifted } from "./maze.ts";
+import {
+  addFloor,
+  DEFAULT_MAX_HEARTS,
+  deleteFloorColumn,
+  deleteFloorRow,
+  generateTower,
+  insertFloorColumn,
+  insertFloorRow,
+  maxHeartsOf,
+} from "./tower.ts";
 import { blankAuthorTower } from "./blankTower.ts";
 
 describe("generateTower", () => {
@@ -65,5 +74,40 @@ describe("addFloor", () => {
         expect(interiorClosed(floor, "h", c, r)).toBe(false);
       }
     }
+  });
+});
+
+describe("start tile after resizing columns/rows", () => {
+  it("preserves ability to move start on floor 1 and floor 2+ after insert/delete", () => {
+    let tower = addFloor(blankAuthorTower());
+
+    // Resize floor 0 by inserting and deleting columns and rows
+    tower = insertFloorColumn(tower, 0, tower.floors[0]!.cols);
+    tower = insertFloorRow(tower, 0, tower.floors[0]!.rows);
+    tower = deleteFloorColumn(tower, 0, tower.floors[0]!.cols - 1);
+    tower = deleteFloorRow(tower, 0, tower.floors[0]!.rows - 1);
+
+    const f0 = tower.floors[0]!;
+    const lift0 = liftAt(f0, f0.start, { start: true, goal: false, hatch: true });
+    expect(lift0).toEqual({ kind: "start" });
+    expect(moveLifted(f0, f0.start, { c: 2, r: 3 }, lift0!)).toBe(true);
+    expect(f0.start).toEqual({ c: 2, r: 3 });
+
+    // Resize floor 1 and move its start tile; repairTower must not overwrite it back to hatch projection
+    tower = insertFloorColumn(tower, 1, tower.floors[1]!.cols);
+    tower = insertFloorRow(tower, 1, tower.floors[1]!.rows);
+    let f1 = tower.floors[1]!;
+    const lift1 = liftAt(f1, f1.start, { start: true, goal: true, hatch: false });
+    expect(lift1).toEqual({ kind: "start" });
+    expect(moveLifted(f1, f1.start, { c: 1, r: 2 }, lift1!)).toBe(true);
+
+    // Deleting a column/row on floor 1 keeps the custom start position
+    tower = deleteFloorColumn(tower, 1, tower.floors[1]!.cols - 1);
+    tower = deleteFloorRow(tower, 1, tower.floors[1]!.rows - 1);
+    f1 = tower.floors[1]!;
+    expect(f1.start).toEqual({ c: 1, r: 2 });
+    const lift1After = liftAt(f1, f1.start, { start: true, goal: true, hatch: false });
+    expect(moveLifted(f1, f1.start, { c: 3, r: 1 }, lift1After!)).toBe(true);
+    expect(f1.start).toEqual({ c: 3, r: 1 });
   });
 });

@@ -31,6 +31,7 @@ export interface HudCallbacks {
   onAuthor: () => void;
   onWins: () => void;
   onWinScene: (index: number) => void;
+  onShare: () => void;
   onPause: () => void;
 }
 
@@ -47,6 +48,7 @@ export class Hud {
   private readonly editBtn: HTMLButtonElement;
   private readonly authorBtn: HTMLButtonElement;
   private readonly winsBtn: HTMLButtonElement;
+  private readonly shareBtn: HTMLButtonElement;
   private readonly pauseBtn: HTMLButtonElement;
   private readonly livesEl: HTMLElement;
   private readonly lifeCount: HTMLElement;
@@ -104,6 +106,7 @@ export class Hud {
         <span data-slot="settings"></span>
       </div>
       <div class="${styles.cornerActions}">
+        <span data-slot="share"></span>
         <span data-slot="pause"></span>
         <div class="${styles.controlsDock}">
           <span data-slot="controls"></span>
@@ -191,6 +194,15 @@ export class Hud {
       data: { settings: "" },
       onClick: () => this.callbacks.onSettings(),
     }));
+    this.mountSlot("share", createButton({
+      icon: "share",
+      ariaLabel: "Share level",
+      title: "Share level",
+      className: styles.shareBtn,
+      hidden: true,
+      data: { share: "" },
+      onClick: () => this.callbacks.onShare(),
+    }));
     this.mountSlot("pause", createButton({
       icon: "pause",
       ariaLabel: "Pause",
@@ -221,6 +233,7 @@ export class Hud {
     this.editBtn = this.require("[data-edit]");
     this.authorBtn = this.require("[data-author]");
     this.winsBtn = this.require("[data-wins]");
+    this.shareBtn = this.require("[data-share]");
     this.pauseBtn = this.require("[data-pause]");
     this.livesEl = this.require("[data-lives]");
     this.lifeCount = this.require("[data-life-count]");
@@ -305,6 +318,11 @@ export class Hud {
   /** Free-play pause control — opens the homemade level pause screen. */
   setPauseAvailable(on: boolean): void {
     this.pauseBtn.hidden = !on;
+  }
+
+  /** Custom-level share control — copies a share link while playing. */
+  setShareAvailable(on: boolean): void {
+    this.shareBtn.hidden = !on;
   }
 
   setLives(count: number, pulse = false): void {

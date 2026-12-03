@@ -21,10 +21,13 @@ import {
   paintOneWay,
   paintSwitch,
   pendingSwitch,
+  placeStart,
+  relinkSwitchAt,
   setCoin,
   setHeart,
   setInteriorWall,
   tileAt,
+  unlinkSwitchAt,
 } from "./maze.ts";
 
 describe("carveFloor", () => {
@@ -167,5 +170,32 @@ describe("switches, one-ways, and lifting", () => {
     expect(moveLifted(maze, { c: 1, r: 1 }, { c: 2, r: 1 }, lift!)).toBe(true);
     expect(hasHeart(maze, { c: 1, r: 1 })).toBe(false);
     expect(hasHeart(maze, { c: 2, r: 1 })).toBe(true);
+  });
+
+  it("relinks and unlinks switches at a cell", () => {
+    const maze = emptyFloor(4, 3);
+    paintSwitch(maze, { c: 1, r: 1 });
+    bindSwitchWall(maze, { axis: "v", c: 1, r: 1 });
+    expect(pendingSwitch(maze)).toBe(false);
+
+    expect(unlinkSwitchAt(maze, { c: 1, r: 1 })).toBe(true);
+    expect(pendingSwitch(maze)).toBe(true);
+    expect(unlinkSwitchAt(maze, { c: 1, r: 1 })).toBe(false);
+
+    bindSwitchWall(maze, { axis: "v", c: 1, r: 1 });
+    expect(pendingSwitch(maze)).toBe(false);
+    expect(relinkSwitchAt(maze, { c: 1, r: 1 })).toBe(true);
+    expect(pendingSwitch(maze)).toBe(true);
+  });
+
+  it("allows moving start onto a stale goal cell when hatch is the active exit", () => {
+    const maze = emptyFloor(4, 3, { c: 0, r: 0 });
+    maze.goal = { c: 2, r: 2 };
+    maze.hatch = { c: 3, r: 2 };
+    const lift = liftAt(maze, { c: 0, r: 0 }, { start: true, goal: false, hatch: true });
+    expect(lift).toEqual({ kind: "start" });
+    expect(moveLifted(maze, { c: 0, r: 0 }, { c: 2, r: 2 }, lift!)).toBe(true);
+    expect(maze.start).toEqual({ c: 2, r: 2 });
+    expect(placeStart(maze, { c: 3, r: 2 })).toBe(false);
   });
 });
